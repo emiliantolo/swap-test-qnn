@@ -1,0 +1,111 @@
+import torch
+import math
+
+def kron_mat(mats):
+    U = mats[0]
+    for m in mats[1:]:
+        if U.dim() == 3 and m.dim() == 3:
+            U = torch.einsum("bij,bkl->bikjl", U, m).reshape(U.shape[0], U.shape[1]*m.shape[1], U.shape[2]*m.shape[2])
+        elif U.dim() == 3 and m.dim() == 2:
+            U = torch.einsum("bij,kl->bikjl", U, m).reshape(U.shape[0], U.shape[1]*m.shape[0], U.shape[2]*m.shape[1])
+        elif U.dim() == 2 and m.dim() == 3:
+            U = torch.einsum("ij,bkl->bikjl", U, m).reshape(m.shape[0], U.shape[0]*m.shape[1], U.shape[1]*m.shape[2])
+        else:
+            U = torch.kron(U, m)
+    return U
+
+def kron_vec(vecs):
+    vecs = vecs[::-1]
+    U = vecs[0]
+    for v in vecs[1:]:
+        if U.dim() == 2 and v.dim() == 2:
+            U = torch.einsum("bi,bj->bij", U, v).reshape(U.shape[0], U.shape[1]*v.shape[1])
+        elif U.dim() == 2 and v.dim() == 1:
+            U = torch.einsum("bi,j->bij", U, v).reshape(U.shape[0], U.shape[1]*v.shape[0])
+        elif U.dim() == 1 and v.dim() == 2:
+            U = torch.einsum("i,bj->bij", U, v).reshape(v.shape[0], U.shape[0]*v.shape[1])
+        else:
+            U = torch.kron(U, v)
+    return U
+
+def RY(theta):
+    t = theta.to(dtype=torch.float64)
+    c = torch.cos(t / 2.0)
+    s = torch.sin(t / 2.0)
+    row0 = torch.stack([c, -s])
+    row1 = torch.stack([s,  c])
+    real_mat = torch.stack([row0, row1])
+    imag_mat = torch.zeros_like(real_mat)
+    return torch.complex(real_mat, imag_mat)
+
+def RZ(theta):
+    t = theta.to(dtype=torch.float64)
+    cos_term = torch.cos(t / 2.0)
+    sin_term = torch.sin(t / 2.0)
+    a = torch.complex(cos_term, -sin_term)
+    b = torch.complex(cos_term,  sin_term)
+    return torch.diag(torch.stack([a, b]))
+
+def H():
+    re = torch.tensor([[1.0, 1.0], [1.0, -1.0]]) / math.sqrt(2.0)
+    im = torch.zeros_like(re)
+    return torch.complex(re, im).to(dtype=torch.cdouble)
+
+def I():
+    re = torch.eye(2)
+    im = torch.zeros_like(re)
+    return torch.complex(re, im).to(dtype=torch.cdouble)
+
+def cnot_unitary(control, target, n_qubits):
+    dim = 2 ** n_qubits
+    idx = torch.arange(dim, dtype=torch.long)
+    control_bits = (idx >> control) & 1
+    flipped = idx ^ (1 << target)
+    j = torch.where(control_bits == 1, flipped, idx)
+    U = torch.zeros((dim, dim), dtype=torch.cdouble)
+    U[j, idx] = 1.0
+    return U
+
+def hadamard_unitary(target, n_qubits):
+    return kron_mat([H() if q == target else I() for q in range(n_qubits)][::-1])
+
+def cswap_unitary(control, target1, target2, n_qubits):
+    dim = 2 ** n_qubits
+    idx = torch.arange(dim)
+    control_bits = (idx >> control) & 1
+    t1_bits = (idx >> target1) & 1
+    t2_bits = (idx >> target2) & 1
+    swapped = idx ^ ((t1_bits ^ t2_bits) << target1) ^ ((t1_bits ^ t2_bits) << target2)
+    j = torch.where(control_bits == 1, swapped, idx)
+    U = torch.zeros((dim, dim), dtype=torch.cdouble)
+    U[j, idx] = 1.0
+    return U
+
+def swap_test_unitary(n_total):
+    n_data_qubits = n_total - 1
+    H0 = hadamard_unitary(0, n_total)
+    half = n_data_qubits // 2
+    U_cswaps = torch.eye(2 ** n_total, dtype=torch.cdouble)
+    for i in range(half):
+        t1 = 1 + i
+        t2 = 1 + i + half
+        C = cswap_unitary(control=0, target1=t1, target2=t2, n_qubits=n_total)
+        U_cswaps = C @ U_cswaps
+    Hf = hadamard_unitary(0, n_total)
+    U_total = Hf @ U_cswaps @ H0
+    return U_total
+
+def amplitude_encoding_register(features):
+    if features.dim() == 1:
+        features = features.unsqueeze(0)
+    batch_size, d = features.shape
+    num_qubits = max(1, math.ceil(math.log2(d)))
+    norm = torch.norm(features, dim=1, keepdim=True)
+    pad_len = 2 ** num_qubits - d
+    padded = torch.cat([features, torch.zeros((batch_size,pad_len), dtype=torch.cdouble)], dim=1)
+    return padded / norm
+
+def p0_ancilla(psi):
+    if psi.dim() == 1:
+        psi = psi.unsqueeze(0)
+    return torch.sum(torch.abs(psi[:, 0::2])**2, dim=1)

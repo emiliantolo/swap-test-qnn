@@ -1,0 +1,13 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 5000, "patience": 5000,
+        "runs": 3
+    },
+    "configs": [
+        {"model_name": "qnn_overlap", "N": 1, "k": 1, "lr": 0.1},
+        {"model_name": "qnn_overlap", "N": 1, "k": 4, "lr": 0.1},
+        {"model_name": "qnn_overlap", "N": 4, "k": 4, "lr": 0.1},
+        {"model_name": "qnn_overlap", "N": 16, "k": 8, "lr": 0.1}
+    ]
+}
