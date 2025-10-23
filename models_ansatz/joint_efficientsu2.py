@@ -56,10 +56,9 @@ class JointEfficientSU2NN(nn.Module):
     def __init__(self, N, d, bias=True, shots=8192, **kwargs):
         super().__init__()
         self.N = N
-        self.alpha = nn.Parameter(torch.randn(N))
-        self.beta = nn.Parameter(torch.randn(1))
-        self.weights = nn.Parameter(torch.randn(N, d + (1 if bias else 0)))
-        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2Module(d, bias=bias, weight_init=self.weights[i], shots=shots//N, **kwargs) for i in range(N)])
+        self.alpha = nn.Parameter(torch.randn(N, dtype=torch.float64))
+        self.beta = nn.Parameter(torch.randn(1, dtype=torch.float64))
+        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2Module(d, bias=bias, shots=shots//N, **kwargs) for i in range(N)])
 
     def forward(self, x):
         p0_list = []
