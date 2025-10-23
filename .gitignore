@@ -1,7 +1,9 @@
+# PyTorch models
+*.pt
+*.pth
+
 # Output files
-*.csv
-*.json
-*.log
+out/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
