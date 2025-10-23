@@ -48,17 +48,49 @@ class JointEfficientSU2Module(nn.Module):
         else:
             return p0
 
+class JointEfficientSU2k(nn.Module):
+    """
+    Module that implements k product JointEfficientSU2Module in parallel.
+    """
+    def __init__(self, k, separate=False, noise=False, shots=8192, **kwargs):
+        super().__init__()
+        self.k = k
+        self.separate = separate
+        self.noise = noise
+        self.shots = shots
+        self.joint_effsu2_modules = nn.ModuleList([JointEfficientSU2Module(noise=False, **kwargs) for i in range(k)])
+
+    def forward(self, x):
+        batch_size = x.shape[0]
+        p0_list = []
+        for i in range(self.k):
+            p0_i = self.joint_effsu2_modules[i](x)  # (batch_size,)
+            p0_list.append(p0_i)
+        p0_all = torch.stack(p0_list, dim=0)  # (k, batch_size)
+        p0_global = (1 + torch.prod(2 * p0_all - 1, dim=0)) / 2
+        if self.noise:
+            if self.separate:
+                # if separate, construct p0_global
+                p0_all_sampled = torch.binomial(torch.ones((self.k, batch_size,), dtype=torch.float64) * self.shots//self.k, p0_all) / self.shots
+                p0_sampled = (1 + torch.prod(2 * p0_all_sampled - 1, dim=0)) / 2
+                p0_global += (p0_sampled - p0_global).detach()
+            else:
+                # if global, p0_global=(1+prod_i(2p0_i-1))/2
+                p0_sampled = torch.binomial(torch.ones((batch_size,), dtype=torch.float64) * self.shots, p0_global) / self.shots
+                p0_global += (p0_sampled - p0_global).detach()
+        return 2 * p0_global - 1
+
 class JointEfficientSU2NN(nn.Module):
     """
     Neural network using JointEfficientSU2Module as building block.
     TODO: vectorize over modules instead of looping.
     """
-    def __init__(self, N, d, bias=True, shots=8192, **kwargs):
+    def __init__(self, N, shots=8192, **kwargs):
         super().__init__()
         self.N = N
         self.alpha = nn.Parameter(torch.randn(N, dtype=torch.float64))
         self.beta = nn.Parameter(torch.randn(1, dtype=torch.float64))
-        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2Module(d, bias=bias, shots=shots//N, **kwargs) for i in range(N)])
+        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2k(shots=shots//N, **kwargs) for i in range(N)])
 
     def forward(self, x):
         p0_list = []
