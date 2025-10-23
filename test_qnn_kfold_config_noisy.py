@@ -27,9 +27,9 @@ def main():
     parser.add_argument("--validation_size", type=int, default=20, help="Validation set size percentage.")
     parser.add_argument("--n_splits", type=int, default=5, help="Number of cross-validation folds.")
     parser.add_argument("--num_trials", type=int, default=1000, help="Number of trials for sampling simulation.")
-    parser.add_argument("--logdir", type=str, default='logs_data_kfold', help="Logging directory.")
-    parser.add_argument("--modeldir", type=str, default='models_data_kfold', help="Models directory.")
-    parser.add_argument("--plotdir", type=str, default='plots_data_kfold', help="Plotting directory.")
+    parser.add_argument("--logdir", type=str, default='out/logs_data_kfold', help="Logging directory.")
+    parser.add_argument("--modeldir", type=str, default='out/models_data_kfold', help="Models directory.")
+    parser.add_argument("--plotdir", type=str, default='out/plots_data_kfold', help="Plotting directory.")
     parser.add_argument("--save_model", action=argparse.BooleanOptionalAction, default=True, help="Save the model file.")
     parser.add_argument("--seed", type=int, default=123, help="RNG seed.")
     parser.add_argument("--verbose", action=argparse.BooleanOptionalAction, default=True, help="Verbose output.")
@@ -142,7 +142,7 @@ def main():
                         info = {'dataset': data_file, 'fold': fold, 'N': my_args['N'], 'k': my_args['k'], 'lr': my_args['lr']}
                         args_dict = {f'args_{k}': v for k, v in vars(args).items()}
                         info_qnn = {'model': my_args['model_name'], **info, **args_dict, 'model_file': model_file, 'err_bars_file': err_bars_name,'plot_file': plot_file}
-                        res.append({**info_qnn, 'shots': shots, 'acc': accuracy, 'f1_score': f1})
+                        res.append({**info_qnn, 'key': key, 'run': run, 'shots': shots, 'acc': accuracy, 'f1_score': f1})
                         pd.DataFrame(res).to_csv(os.path.join(args.logdir, filename), index=False)
 
                     res_dict[key].append(acc)
