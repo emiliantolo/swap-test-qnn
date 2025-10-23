@@ -43,7 +43,8 @@ class JointEfficientSU2Module(nn.Module):
         psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
         p0 = p0_ancilla(psi_final)
         if self.noise:
-            return torch.binomial(torch.full((self.N, batch_size), self.shots), p0) / self.shots
+            p0_sampled = torch.binomial(torch.ones((batch_size,), dtype=torch.float64) * self.shots, p0) / self.shots
+            return p0 + (p0_sampled - p0).detach()
         else:
             return p0
 
@@ -52,13 +53,13 @@ class JointEfficientSU2NN(nn.Module):
     Neural network using JointEfficientSU2Module as building block.
     TODO: vectorize over modules instead of looping.
     """
-    def __init__(self, N, d, bias=True, **kwargs):
+    def __init__(self, N, d, bias=True, shots=8192, **kwargs):
         super().__init__()
         self.N = N
         self.alpha = nn.Parameter(torch.randn(N))
         self.beta = nn.Parameter(torch.randn(1))
         self.weights = nn.Parameter(torch.randn(N, d + (1 if bias else 0)))
-        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2Module(d, bias=bias, weight_init=self.weights[i], **kwargs) for i in range(N)])
+        self.joint_effsu2 = nn.ModuleList([JointEfficientSU2Module(d, bias=bias, weight_init=self.weights[i], shots=shots//N, **kwargs) for i in range(N)])
 
     def forward(self, x):
         p0_list = []
