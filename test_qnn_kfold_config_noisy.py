@@ -125,7 +125,7 @@ def main():
                             model = get_model(**args_).to(device)
                         train_model(model, X_train, y_train, X_val, y_val, epochs=my_args['epochs'], batch_size=my_args['batch_size'], lr=my_args['lr'], device=device, early_stopping=early_stopping, patience=my_args['patience'], metric=my_args['validation_metric'], verbose=args.verbose, loss_fn=my_args['loss_fn'], loss_term=my_args['loss_term'], lambda_loss=my_args['lambda_loss'], shots=shots, num_trials=args.num_trials, adaptive_shots=my_args['adaptive_shots'])
                         if args.save_model:
-                            model_file = os.path.join(args.modeldir, f'{my_args['model_name']}_{time.time()}.pt')
+                            model_file = os.path.join(args.modeldir, f'{my_args["model_name"]}_{time.time()}.pt')
                             torch.save(model.state_dict(), model_file)
                         else:
                             model_file = None
@@ -138,7 +138,7 @@ def main():
                             dist_dict[key]['beta'] = model.beta.detach().cpu().numpy()
                             proj = model(X_test).detach().cpu().numpy() / np.linalg.norm(model.alpha.detach().cpu().numpy())
                             dist_dict[key]['dists'].append([proj[y_test==-1], proj[y_test==1]])
-                        print(f'{my_args['model_name']}, Accuracy: {accuracy}, F1-score: {f1}, shots: {shots}')
+                        print(f'{my_args["model_name"]}, Accuracy: {accuracy}, F1-score: {f1}, shots: {shots}')
                         info = {'dataset': data_file, 'fold': fold, 'N': my_args['N'], 'k': my_args['k'], 'lr': my_args['lr']}
                         args_dict = {f'args_{k}': v for k, v in vars(args).items()}
                         info_qnn = {'model': my_args['model_name'], **info, **args_dict, 'model_file': model_file, 'err_bars_file': err_bars_name,'plot_file': plot_file}
