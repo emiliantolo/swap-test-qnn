@@ -70,7 +70,7 @@ def train_model(model, X_train, y_train, X_test, y_test, device, epochs=1000, ba
             #criterion(torch.sigmoid(y_hat), (y_batch + 1) / 2)#criterion(y_hat, y_batch)#criterion(y_hat, (y_batch + 1) / 2)# + 1e-5 * model.l1_loss()
 
             if loss_term:
-                loss = loss + model.term_loss_regularizer(X_batch)  # add model-specific term
+                loss = loss + model.term_loss_regularizer(X_batch, y_batch)  # add model-specific term
 
             loss.backward()
             optimizer.step()

@@ -2,6 +2,7 @@ import torch
 import math
 
 def kron_mat(mats):
+    mats = mats[::-1]
     U = mats[0]
     for m in mats[1:]:
         if U.dim() == 3 and m.dim() == 3:
@@ -29,7 +30,7 @@ def kron_vec(vecs):
     return U
 
 def RY(theta):
-    t = theta.to(dtype=torch.float64)
+    t = torch.as_tensor(theta, dtype=torch.float64)
     c = torch.cos(t / 2.0)
     s = torch.sin(t / 2.0)
     row0 = torch.stack([c, -s])
@@ -39,12 +40,15 @@ def RY(theta):
     return torch.complex(real_mat, imag_mat)
 
 def RZ(theta):
-    t = theta.to(dtype=torch.float64)
+    t = torch.as_tensor(theta, dtype=torch.float64)
     cos_term = torch.cos(t / 2.0)
     sin_term = torch.sin(t / 2.0)
     a = torch.complex(cos_term, -sin_term)
     b = torch.complex(cos_term,  sin_term)
     return torch.diag(torch.stack([a, b]))
+
+def P(theta):
+    return torch.diag(torch.tensor([1.0, math.e ** (1j * theta)], dtype=torch.cdouble))
 
 def H():
     re = torch.tensor([[1.0, 1.0], [1.0, -1.0]]) / math.sqrt(2.0)
@@ -67,7 +71,7 @@ def cnot_unitary(control, target, n_qubits):
     return U
 
 def hadamard_unitary(target, n_qubits):
-    return kron_mat([H() if q == target else I() for q in range(n_qubits)][::-1])
+    return kron_mat([H() if q == target else I() for q in range(n_qubits)])
 
 def cswap_unitary(control, target1, target2, n_qubits):
     dim = 2 ** n_qubits
@@ -104,6 +108,18 @@ def amplitude_encoding_register(features):
     pad_len = 2 ** num_qubits - d
     padded = torch.cat([features, torch.zeros((batch_size,pad_len), dtype=torch.cdouble)], dim=1)
     return padded / norm
+
+def phase_encoding_register(features, scale=1.0):
+    if features.dim() == 1:
+        features = features.unsqueeze(0)
+    batch_size, d = features.shape
+    dim_state = 2 ** d
+    dtype_real = features.dtype
+    indices = torch.arange(dim_state)
+    bits = ((indices.unsqueeze(1) >> torch.arange(d)) & 1).to(dtype_real)
+    phases = features @ bits.t()
+    amplitudes = torch.exp(1j * scale * phases).to(torch.cdouble) / math.sqrt(dim_state)
+    return amplitudes
 
 def p0_ancilla(psi):
     if psi.dim() == 1:

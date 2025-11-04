@@ -1,0 +1,10 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 5000, "patience": 5000,
+        "runs": 1
+    },
+    "configs": [
+        {"model_name": "joint_efficientsu2_nn", "N": 4, "k": 1, "trainable_weights": true, "trainable_theta": true, "lr": 0.25}
+    ]
+}

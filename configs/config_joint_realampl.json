@@ -1,0 +1,11 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 5000, "patience": 5000,
+        "runs": 1
+    },
+    "configs": [
+        {"model_name": "joint_ansatz_nn", "ansatz": "RealAmplitudes", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": true, "lr": 0.1},
+        {"model_name": "joint_ansatz_nn", "ansatz": "RealAmplitudes", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": true, "lr": 0.1}
+    ]
+}
