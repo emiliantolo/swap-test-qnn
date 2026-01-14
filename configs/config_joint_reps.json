@@ -1,0 +1,12 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 5000, "patience": 5000,
+        "runs": 1
+    },
+    "configs": [
+        {"model_name": "joint_efficientsu2_nn", "N": 4, "k": 4, "reps": 1, "lr": 0.1},
+        {"model_name": "joint_efficientsu2_nn", "N": 4, "k": 4, "reps": 3, "lr": 0.1},
+        {"model_name": "joint_efficientsu2_nn", "N": 4, "k": 4, "reps": 5, "lr": 0.1}
+    ]
+}

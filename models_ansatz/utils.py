@@ -125,3 +125,9 @@ def p0_ancilla(psi):
     if psi.dim() == 1:
         psi = psi.unsqueeze(0)
     return torch.sum(torch.abs(psi[:, 0::2])**2, dim=1)
+
+def zero_state(n_qubits):
+    dim = 2 ** n_qubits
+    state = torch.zeros((dim,), dtype=torch.cdouble)
+    state[0] = 1.0
+    return state

@@ -1,8 +1,9 @@
 import torch
 from torch import nn
 import math
-from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, swap_test_unitary, p0_ancilla
+from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, swap_test_unitary, p0_ancilla, zero_state
 from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes
+from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
 
 class JointAnsatzModule(nn.Module):
     """
@@ -36,12 +37,28 @@ class JointAnsatzModule(nn.Module):
             self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits - 1, self.reps, self.theta)
         else:
             raise ValueError("Unknown ansatz type.")
+        
+    def get_data_vector(self, data, encoding='amplitude'):
+        if data.dim() == 1:
+            data = data.unsqueeze(0)
+        batch_size, d = data.shape
+        if encoding == 'amplitude':
+            psi_data = amplitude_encoding_register(data)
+        elif encoding == 'phase':
+            psi_data = phase_encoding_register(data)
+        elif encoding == 'Z':
+            psi_data = ZFeatureMap_unitary(data) @ zero_state(d)
+        elif encoding == 'ZZ':
+            psi_data = ZZFeatureMap_unitary(data) @ zero_state(d)
+        else:
+            raise ValueError("Unknown encoding type.")
+        return psi_data
 
     def forward(self, x):
         batch_size = x.shape[0]
         x_bias = torch.cat([x, torch.ones(batch_size, 1)], dim=1) if self.bias else x
-        psi_x = amplitude_encoding_register(x_bias) if self.encoding == 'amplitude' else phase_encoding_register(x_bias)
-        psi_w = amplitude_encoding_register(self.weight) if self.encoding == 'amplitude' else phase_encoding_register(self.weight)
+        psi_x = self.get_data_vector(x_bias, encoding=self.encoding)
+        psi_w = self.get_data_vector(self.weight, encoding=self.encoding)
         psi_w = psi_w.repeat(batch_size, 1)
         psi_in = kron_vec([psi_x, psi_w])
         psi_out = self.U_ansatz(psi_in)

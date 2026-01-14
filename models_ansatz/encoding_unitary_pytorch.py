@@ -1,6 +1,6 @@
 import torch
 import math
-from utils import kron_mat, H, I, P, cnot_unitary
+from models_ansatz.utils import kron_mat, H, I, P, cnot_unitary
 
 def ZFeatureMap_unitary(phases, reps=1, alpha=2.0):
     if phases.dim() == 1:
