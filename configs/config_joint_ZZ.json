@@ -1,0 +1,13 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 10000, "patience": 10000,
+        "runs": 1
+    },
+    "configs": [
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "bias": true}
+    ]
+}
