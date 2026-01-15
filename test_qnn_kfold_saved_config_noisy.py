@@ -36,7 +36,7 @@ def main():
     parser.add_argument("--d", type=str, default="all", help="Comma-separated list of dataset indexes.")
     parser.add_argument("--early_stopping", action=argparse.BooleanOptionalAction, default=True, help="Early stopping.")
     parser.add_argument("--validation_size", type=int, default=20, help="Validation set size percentage.")
-    parser.add_argument("--n_splits", type=int, default=5, help="Number of cross-validation folds.")
+    parser.add_argument("--folds", type=str, default="0,1,2,3,4", help="Comma-separated list of fold indexes.")
     parser.add_argument("--num_trials", type=int, default=1000, help="Number of trials for sampling simulation.")
     parser.add_argument("--logdir", type=str, default='out/logs_data_kfold', help="Logging directory.")
     parser.add_argument("--modeldir", type=str, default='out/models_data_kfold', help="Models directory.")
@@ -74,6 +74,8 @@ def main():
         d_list = list(map(int, args.d.split(',')))
         data = [datasets[d] for d in d_list]
 
+    folds = list(map(int, args.folds.split(',')))
+
     shot_values = [-1]
     shot_values.extend(list(map(int, args.shots.split(','))))
 
@@ -103,7 +105,7 @@ def main():
         data_file = os.path.join(args.dataset_dir, dat)
         res_dict = {}
         dist_dict = {}
-        for fold in range(args.n_splits):
+        for fold in folds:
             X_train, y_train, X_test, y_test = load_fold_data(dat, fold, device)
             #validation
             if early_stopping:
