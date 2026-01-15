@@ -28,13 +28,13 @@ class JointAnsatzModule(nn.Module):
         if ansatz == 'EfficientSU2':
             if theta_init is None:
                 theta_init = torch.randn(2 * (self.n_qubits - 1) * (self.reps + 1), dtype=torch.float64)
-            self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
-            self.U_ansatz = PyTorchEfficientSU2(self.n_qubits - 1, self.reps, self.theta)
+            self.U_ansatz = PyTorchEfficientSU2(self.n_qubits - 1, self.reps, theta_init=theta_init, trainable_theta=trainable_theta)
+            self.theta = self.U_ansatz.theta
         elif ansatz == 'RealAmplitudes':
             if theta_init is None:
                 theta_init = torch.randn((self.n_qubits - 1) * (self.reps + 1), dtype=torch.float64)
-            self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
-            self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits - 1, self.reps, self.theta)
+            self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits - 1, self.reps, theta_init=theta_init, trainable_theta=trainable_theta)
+            self.theta = self.U_ansatz.theta
         else:
             raise ValueError("Unknown ansatz type.")
         

@@ -38,7 +38,7 @@ def main():
 
     parser.add_argument("--N", type=int, default=5, help="Swap test count.")
     parser.add_argument("--k", type=int, default=1, help="Factor module count.")
-    parser.add_argument("--lr", type=int, default=1, help="Learning rate.")
+    parser.add_argument("--lr", type=float, default=1.0, help="Learning rate.")
     parser.add_argument("--epochs", type=int, default=50000, help="Number of training epochs.")
     parser.add_argument("--batch_size", type=int, default=256000, help="Batch size for training and testing data.")
     parser.add_argument("--patience", type=int, default=5000, help="Patience for early stopping.")

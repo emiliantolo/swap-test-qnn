@@ -11,7 +11,7 @@ def full_entanglement(n_qubits):
 
 class PyTorchEfficientSU2(nn.Module):
 
-    def __init__(self, n_qubits, reps=1, theta_init=None):
+    def __init__(self, n_qubits, reps=1, theta_init=None, trainable_theta=True):
         super().__init__()
         self.n_qubits = n_qubits
         self.reps = reps
@@ -20,9 +20,9 @@ class PyTorchEfficientSU2(nn.Module):
         if theta_init is None:
             theta_init = torch.randn(self.P, dtype=torch.float64)
         else:
-            theta_init = theta_init.clone().detach().to(dtype=torch.float64)
+            theta_init = torch.as_tensor(theta_init).clone().detach().to(dtype=torch.float64)
 
-        self.theta = nn.Parameter(theta_init)
+        self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
 
     def _rotation_layer_from_block(self, block):
         n = self.n_qubits
@@ -45,8 +45,8 @@ class PyTorchEfficientSU2(nn.Module):
         U_total = U_init @ U_total
 
         # reps
+        U_ent = full_entanglement(n)
         for _ in range(self.reps):
-            U_ent = full_entanglement(n)
             block = theta[idx: idx + 2 * n]; idx += 2 * n
             U_rot = self._rotation_layer_from_block(block)
             U_total = U_rot @ U_ent @ U_total
@@ -63,7 +63,7 @@ class PyTorchEfficientSU2(nn.Module):
 
 class PyTorchRealAmplitudes(nn.Module):
 
-    def __init__(self, n_qubits, reps=1, theta_init=None):
+    def __init__(self, n_qubits, reps=1, theta_init=None, trainable_theta=True):
         super().__init__()
         self.n_qubits = n_qubits
         self.reps = reps
@@ -72,9 +72,9 @@ class PyTorchRealAmplitudes(nn.Module):
         if theta_init is None:
             theta_init = torch.randn(self.P, dtype=torch.float64)
         else:
-            theta_init = theta_init.clone().detach().to(dtype=torch.float64)
+            theta_init = torch.as_tensor(theta_init).clone().detach().to(dtype=torch.float64)
 
-        self.theta = nn.Parameter(theta_init)
+        self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
 
     def _rotation_layer_from_block(self, block):
         n = self.n_qubits
@@ -96,8 +96,8 @@ class PyTorchRealAmplitudes(nn.Module):
         U_total = U_init @ U_total
 
         # reps
+        U_ent = full_entanglement(n)
         for _ in range(self.reps):
-            U_ent = full_entanglement(n)
             block = theta[idx: idx + n]; idx += n
             U_rot = self._rotation_layer_from_block(block)
             U_total = U_rot @ U_ent @ U_total
