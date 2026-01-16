@@ -47,16 +47,16 @@ class JointAnsatzModule(nn.Module):
         elif encoding == 'phase':
             psi_data = phase_encoding_register(data)
         elif encoding == 'Z':
-            psi_data = ZFeatureMap_unitary(data) @ zero_state(d)
+            psi_data = ZFeatureMap_unitary(data) @ zero_state(d, device=data.device)
         elif encoding == 'ZZ':
-            psi_data = ZZFeatureMap_unitary(data) @ zero_state(d)
+            psi_data = ZZFeatureMap_unitary(data) @ zero_state(d, device=data.device)
         else:
             raise ValueError("Unknown encoding type.")
         return psi_data
 
     def forward(self, x):
         batch_size = x.shape[0]
-        x_bias = torch.cat([x, torch.ones(batch_size, 1)], dim=1) if self.bias else x
+        x_bias = torch.cat([x, torch.ones((batch_size, 1), device=x.device, dtype=x.dtype)], dim=1) if self.bias else x
         psi_x = self.get_data_vector(x_bias, encoding=self.encoding)
         psi_w = self.get_data_vector(self.weight, encoding=self.encoding)
         psi_w = psi_w.repeat(batch_size, 1)
@@ -64,14 +64,15 @@ class JointAnsatzModule(nn.Module):
         psi_out = self.U_ansatz(psi_in)
         # cnots = full_entanglement(self.n_qubits - 1)
         # psi_out = torch.matmul(psi_in, cnots.T)
-        ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble)
+        ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble, device=x.device)
         ancilla[:, 0] = 1.0
         psi_in_swap = kron_vec([ancilla, psi_out])
-        U_swaptest = swap_test_unitary(self.n_qubits)
+        U_swaptest = swap_test_unitary(self.n_qubits, device=x.device)
         psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
         p0 = p0_ancilla(psi_final)
         if self.noise:
-            p0_sampled = torch.binomial(torch.ones((batch_size,), dtype=torch.float64) * self.shots, p0) / self.shots
+            counts = torch.ones((batch_size,), device=x.device, dtype=torch.float64) * self.shots
+            p0_sampled = torch.binomial(counts, p0) / self.shots
             return p0 + (p0_sampled - p0).detach()
         else:
             return p0
@@ -99,12 +100,14 @@ class JointAnsatzk(nn.Module):
         if self.noise:
             if self.separate:
                 # if separate, construct p0_global
-                p0_all_sampled = torch.binomial(torch.ones((self.k, batch_size,), dtype=torch.float64) * self.shots//self.k, p0_all) / self.shots
+                counts = torch.ones((self.k, batch_size), dtype=torch.float64, device=p0_all.device) * (self.shots // self.k)
+                p0_all_sampled = torch.binomial(counts, p0_all) / self.shots
                 p0_sampled = (1 + torch.prod(2 * p0_all_sampled - 1, dim=0)) / 2
                 p0_global += (p0_sampled - p0_global).detach()
             else:
                 # if global, p0_global=(1+prod_i(2p0_i-1))/2
-                p0_sampled = torch.binomial(torch.ones((batch_size,), dtype=torch.float64) * self.shots, p0_global) / self.shots
+                counts = torch.ones((batch_size,), dtype=torch.float64, device=p0_global.device) * self.shots
+                p0_sampled = torch.binomial(counts, p0_global) / self.shots
                 p0_global += (p0_sampled - p0_global).detach()
         return 2 * p0_global - 1
 

@@ -50,63 +50,64 @@ def RZ(theta):
 def P(theta):
     return torch.diag(torch.tensor([1.0, math.e ** (1j * theta)], dtype=torch.cdouble))
 
-def H():
-    re = torch.tensor([[1.0, 1.0], [1.0, -1.0]]) / math.sqrt(2.0)
+def H(device=None):
+    re = torch.tensor([[1.0, 1.0], [1.0, -1.0]], device=device, dtype=torch.float64) / math.sqrt(2.0)
     im = torch.zeros_like(re)
     return torch.complex(re, im).to(dtype=torch.cdouble)
 
-def I():
-    re = torch.eye(2)
+def I(device=None):
+    re = torch.eye(2, device=device, dtype=torch.float64)
     im = torch.zeros_like(re)
     return torch.complex(re, im).to(dtype=torch.cdouble)
 
-def cnot_unitary(control, target, n_qubits):
+def cnot_unitary(control, target, n_qubits, device=None):
     dim = 2 ** n_qubits
-    idx = torch.arange(dim, dtype=torch.long)
+    idx = torch.arange(dim, dtype=torch.long, device=device)
     control_bits = (idx >> control) & 1
     flipped = idx ^ (1 << target)
     j = torch.where(control_bits == 1, flipped, idx)
-    U = torch.zeros((dim, dim), dtype=torch.cdouble)
+    U = torch.zeros((dim, dim), dtype=torch.cdouble, device=device)
     U[j, idx] = 1.0
     return U
 
-def hadamard_unitary(target, n_qubits):
-    return kron_mat([H() if q == target else I() for q in range(n_qubits)])
+def hadamard_unitary(target, n_qubits, device=None):
+    return kron_mat([H(device=device) if q == target else I(device=device) for q in range(n_qubits)])
 
-def cswap_unitary(control, target1, target2, n_qubits):
+def cswap_unitary(control, target1, target2, n_qubits, device=None):
     dim = 2 ** n_qubits
-    idx = torch.arange(dim)
+    idx = torch.arange(dim, device=device)
     control_bits = (idx >> control) & 1
     t1_bits = (idx >> target1) & 1
     t2_bits = (idx >> target2) & 1
     swapped = idx ^ ((t1_bits ^ t2_bits) << target1) ^ ((t1_bits ^ t2_bits) << target2)
     j = torch.where(control_bits == 1, swapped, idx)
-    U = torch.zeros((dim, dim), dtype=torch.cdouble)
+    U = torch.zeros((dim, dim), dtype=torch.cdouble, device=device)
     U[j, idx] = 1.0
     return U
 
-def swap_test_unitary(n_total):
+def swap_test_unitary(n_total, device=None):
     n_data_qubits = n_total - 1
-    H0 = hadamard_unitary(0, n_total)
+    H0 = hadamard_unitary(0, n_total, device=device)
     half = n_data_qubits // 2
-    U_cswaps = torch.eye(2 ** n_total, dtype=torch.cdouble)
+    U_cswaps = torch.eye(2 ** n_total, dtype=torch.cdouble, device=device)
     for i in range(half):
         t1 = 1 + i
         t2 = 1 + i + half
-        C = cswap_unitary(control=0, target1=t1, target2=t2, n_qubits=n_total)
+        C = cswap_unitary(control=0, target1=t1, target2=t2, n_qubits=n_total, device=device)
         U_cswaps = C @ U_cswaps
-    Hf = hadamard_unitary(0, n_total)
+    Hf = hadamard_unitary(0, n_total, device=device)
     U_total = Hf @ U_cswaps @ H0
     return U_total
 
 def amplitude_encoding_register(features):
     if features.dim() == 1:
         features = features.unsqueeze(0)
+    features = features.to(dtype=torch.cdouble)
     batch_size, d = features.shape
     num_qubits = max(1, math.ceil(math.log2(d)))
     norm = torch.norm(features, dim=1, keepdim=True)
     pad_len = 2 ** num_qubits - d
-    padded = torch.cat([features, torch.zeros((batch_size,pad_len), dtype=torch.cdouble)], dim=1)
+    padded = torch.cat([features, torch.zeros((batch_size, pad_len), dtype=torch.cdouble, device=features.device)], dim=1)
     return padded / norm
 
 def phase_encoding_register(features, scale=1.0):
@@ -115,8 +116,8 @@ def phase_encoding_register(features, scale=1.0):
     batch_size, d = features.shape
     dim_state = 2 ** d
     dtype_real = features.dtype
-    indices = torch.arange(dim_state)
-    bits = ((indices.unsqueeze(1) >> torch.arange(d)) & 1).to(dtype_real)
+    indices = torch.arange(dim_state, device=features.device)
+    bits = ((indices.unsqueeze(1) >> torch.arange(d, device=features.device)) & 1).to(dtype_real)
     phases = features @ bits.t()
     amplitudes = torch.exp(1j * scale * phases).to(torch.cdouble) / math.sqrt(dim_state)
     return amplitudes
@@ -126,8 +127,8 @@ def p0_ancilla(psi):
         psi = psi.unsqueeze(0)
     return torch.sum(torch.abs(psi[:, 0::2])**2, dim=1)
 
-def zero_state(n_qubits):
+def zero_state(n_qubits, device=None):
     dim = 2 ** n_qubits
-    state = torch.zeros((dim,), dtype=torch.cdouble)
+    state = torch.zeros((dim,), dtype=torch.cdouble, device=device)
     state[0] = 1.0
     return state
