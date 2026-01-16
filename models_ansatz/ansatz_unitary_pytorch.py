@@ -39,8 +39,9 @@ class PyTorchEfficientSU2(nn.Module):
         RYs = block[:n]
         RZs = block[n:2*n]
         single_ops = []
+        device = block.device
         for q in range(n):
-            single_ops.append(RZ(RZs[q]) @ RY(RYs[q]))
+            single_ops.append(RZ(RZs[q], device=device) @ RY(RYs[q], device=device))
         return kron_mat(single_ops)
 
     def _build_static(self):
@@ -122,8 +123,9 @@ class PyTorchRealAmplitudes(nn.Module):
         n = self.n_qubits
         RYs = block[:n]
         single_ops = []
+        device = block.device
         for q in range(n):
-            single_ops.append(RY(RYs[q]))
+            single_ops.append(RY(RYs[q], device=device))
         return kron_mat(single_ops)
 
     def _build_static(self):

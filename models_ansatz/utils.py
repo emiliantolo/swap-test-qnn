@@ -29,8 +29,10 @@ def kron_vec(vecs):
             U = torch.kron(U, v)
     return U
 
-def RY(theta):
-    t = torch.as_tensor(theta, dtype=torch.float64)
+def RY(theta, device=None):
+    if device is None and torch.is_tensor(theta):
+        device = theta.device
+    t = torch.as_tensor(theta, dtype=torch.float64, device=device)
     c = torch.cos(t / 2.0)
     s = torch.sin(t / 2.0)
     row0 = torch.stack([c, -s])
@@ -39,16 +41,21 @@ def RY(theta):
     imag_mat = torch.zeros_like(real_mat)
     return torch.complex(real_mat, imag_mat)
 
-def RZ(theta):
-    t = torch.as_tensor(theta, dtype=torch.float64)
+def RZ(theta, device=None):
+    if device is None and torch.is_tensor(theta):
+        device = theta.device
+    t = torch.as_tensor(theta, dtype=torch.float64, device=device)
     cos_term = torch.cos(t / 2.0)
     sin_term = torch.sin(t / 2.0)
     a = torch.complex(cos_term, -sin_term)
     b = torch.complex(cos_term,  sin_term)
     return torch.diag(torch.stack([a, b]))
 
-def P(theta):
-    return torch.diag(torch.tensor([1.0, math.e ** (1j * theta)], dtype=torch.cdouble))
+def P(theta, device=None):
+    t = torch.as_tensor(theta, dtype=torch.float64, device=device)
+    one = torch.ones((), dtype=torch.cdouble, device=t.device)
+    phase = torch.exp(1j * t).to(dtype=torch.cdouble)
+    return torch.diag(torch.stack([one, phase]))
 
 def H(device=None):
     re = torch.tensor([[1.0, 1.0], [1.0, -1.0]], device=device, dtype=torch.float64) / math.sqrt(2.0)
