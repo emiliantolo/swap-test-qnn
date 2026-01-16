@@ -1,13 +1,7 @@
 import torch
 import torch.nn as nn
-from models_ansatz.utils import kron_mat, RY, RZ, cnot_unitary
-
-def full_entanglement(n_qubits, device=None):
-    U = torch.eye(2 ** n_qubits, dtype=torch.cdouble, device=device)
-    for c in range(n_qubits):
-        for t in range(c + 1, n_qubits):
-            U = cnot_unitary(c, t, n_qubits, device=device) @ U
-    return U
+from models_ansatz.utils import kron_mat, RY, RZ
+from models_ansatz.cache import get_full_entanglement
 
 class PyTorchEfficientSU2(nn.Module):
 
@@ -39,20 +33,19 @@ class PyTorchEfficientSU2(nn.Module):
         RYs = block[:n]
         RZs = block[n:2*n]
         single_ops = []
-        device = block.device
         for q in range(n):
-            single_ops.append(RZ(RZs[q], device=device) @ RY(RYs[q], device=device))
+            single_ops.append(RZ(RZs[q]) @ RY(RYs[q]))
         return kron_mat(single_ops)
 
     def _build_static(self):
         device = self.theta.device
-        self.entangler = full_entanglement(self.n_qubits, device=device)
+        self.entangler = get_full_entanglement(self.n_qubits, device=device)
         # Uses self.entangler if theta is frozen; safe because it's now materialized.
         self.unitary = self.get_unitary().detach()
 
     def _entangler(self):
         if self.entangler.numel() == 0:
-            self.entangler = full_entanglement(self.n_qubits, device=self.theta.device)
+            self.entangler = get_full_entanglement(self.n_qubits, device=self.theta.device)
         return self.entangler
 
     def _after_load(self):
@@ -123,19 +116,18 @@ class PyTorchRealAmplitudes(nn.Module):
         n = self.n_qubits
         RYs = block[:n]
         single_ops = []
-        device = block.device
         for q in range(n):
-            single_ops.append(RY(RYs[q], device=device))
+            single_ops.append(RY(RYs[q]))
         return kron_mat(single_ops)
 
     def _build_static(self):
         device = self.theta.device
-        self.entangler = full_entanglement(self.n_qubits, device=device)
+        self.entangler = get_full_entanglement(self.n_qubits, device=device)
         self.unitary = self.get_unitary().detach()
 
     def _entangler(self):
         if self.entangler.numel() == 0:
-            self.entangler = full_entanglement(self.n_qubits, device=self.theta.device)
+            self.entangler = get_full_entanglement(self.n_qubits, device=self.theta.device)
         return self.entangler
 
     def _after_load(self):

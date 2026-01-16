@@ -1,9 +1,10 @@
 import torch
 from torch import nn
 import math
-from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, swap_test_unitary, p0_ancilla, zero_state
+from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, p0_ancilla
 from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes
 from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
+from models_ansatz.cache import get_swap_test_unitary, get_zero_state
 
 class JointAnsatzModule(nn.Module):
     """
@@ -37,7 +38,7 @@ class JointAnsatzModule(nn.Module):
             self.theta = self.U_ansatz.theta
         else:
             raise ValueError("Unknown ansatz type.")
-        
+
     def get_data_vector(self, data, encoding='amplitude'):
         if data.dim() == 1:
             data = data.unsqueeze(0)
@@ -47,9 +48,9 @@ class JointAnsatzModule(nn.Module):
         elif encoding == 'phase':
             psi_data = phase_encoding_register(data)
         elif encoding == 'Z':
-            psi_data = ZFeatureMap_unitary(data) @ zero_state(d, device=data.device)
+            psi_data = ZFeatureMap_unitary(data) @ get_zero_state(d, device=data.device)
         elif encoding == 'ZZ':
-            psi_data = ZZFeatureMap_unitary(data) @ zero_state(d, device=data.device)
+            psi_data = ZZFeatureMap_unitary(data) @ get_zero_state(d, device=data.device)
         else:
             raise ValueError("Unknown encoding type.")
         return psi_data
@@ -67,7 +68,7 @@ class JointAnsatzModule(nn.Module):
         ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble, device=x.device)
         ancilla[:, 0] = 1.0
         psi_in_swap = kron_vec([ancilla, psi_out])
-        U_swaptest = swap_test_unitary(self.n_qubits, device=x.device)
+        U_swaptest = get_swap_test_unitary(self.n_qubits, device=x.device)
         psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
         p0 = p0_ancilla(psi_final)
         if self.noise:
