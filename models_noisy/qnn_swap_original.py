@@ -42,30 +42,55 @@ class QNNSwapOriginal(nn.Module):
             self.p_center = 0.5 * (1 + prod_terms.mean(dim=1))  # mean over batch
 
     def fw_individual(self, x):
+        x_bias = self.encode_x(x)
+        return self._fw_individual_from_xbias(x_bias)
+
+    def _fw_individual_from_xbias(self, x_bias):
+        if self.precondition:
+            R = self.make_R()  # (N, d+1, d+1)
+            x_bias_n = torch.einsum("nij,bj->nbi", R, x_bias)
+        else:
+            x_bias_n = x_bias.unsqueeze(0).expand(self.N, -1, -1)  # (N, batch, d+1)
+        x_norm = torch.norm(x_bias_n, dim=2, keepdim=True)  # (N, batch, 1)
+        w_norm = torch.norm(self.w, dim=2, keepdim=True)    # (N, k, 1)
+        x_normalized = x_bias_n / x_norm
+        w_normalized = self.w / w_norm
+        squared_inner_products = torch.einsum("nkd,nbd->nkb", w_normalized, x_normalized) ** 2
+        return torch.prod(squared_inner_products, dim=1)  # (N, batch)
+
+    def encode_x(self, x):
         device = x.device
         batch_size = x.shape[0]
         if self.bias:
-            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=device)], dim=1)  # (batch, d+1)
-        else:
-            x_bias = x
-        # Apply preconditioner if enabled
-        if self.precondition:
-            R = self.make_R()  # (N, d+1, d+1)
-            x_bias = torch.einsum("nij,bj->nbi", R, x_bias)
-        else:
-            x_bias = x_bias.unsqueeze(0).expand(self.N, -1, -1)  # (N, batch, d+1)
-        x_norm = torch.norm(x_bias, dim=2, keepdim=True)  # (N, batch, 1)
-        w_norm = torch.norm(self.w, dim=2, keepdim=True)  # (N, k, 1)
-        x_normalized = x_bias / x_norm                    # (N, batch, d+1)
-        w_normalized = self.w / w_norm                    # (N, k, d+1)
-        squared_inner_products = torch.einsum("nkd,nbd->nkb", w_normalized, x_normalized) ** 2  # (N, k, batch)
-        return torch.prod(squared_inner_products, dim=1)                          # (N, batch_size)
+            return torch.cat([x, torch.ones(batch_size, 1, device=device, dtype=x.dtype)], dim=1)
+        return x
+
+    def _logits_from_product_terms(self, product_terms):
+        alpha = self.alpha if not self.pos else (self.alpha ** 2)
+        p = (product_terms + 1) / 2
+        p = p.clamp(0.0, 1.0)
+        p = torch.nan_to_num(p, nan=0.5)
+
+        p_centered = p - self.p_center[:, None]
+        p_hat = (p_centered + self.p_center[:, None]).clamp(0.0, 1.0)
+        p_hat = (1 - self.flip_prob) * p_hat + self.flip_prob * (1 - p_hat)
+
+        if self.noise:
+            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()
+            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v
+            p_hat = (p_hat_sampled - p_hat).detach() + p_hat
+
+        return torch.matmul(alpha, 2 * p_hat - 1) + self.beta
+
+    def forward_encoded(self, x_bias):
+        product_terms = self._fw_individual_from_xbias(x_bias)
+        return self._logits_from_product_terms(product_terms)
 
     def get_shots_per_term(self, p):
         if self.adaptive_shots:
             alpha = self.alpha if not self.pos else (self.alpha ** 2)  # Ensure alpha is positive
-            var_factor = torch.sqrt(torch.mean(p * (1 - p), dim=1))  # (N,)
-            s_list = torch.abs(alpha.detach()) * var_factor.detach()
+            # var_factor = torch.sqrt(torch.mean(p * (1 - p), dim=1))  # (N,)
+            s_list = torch.abs(alpha.detach())# * var_factor.detach()
             s_list = s_list / torch.sum(s_list) * self.shots
             s_list = torch.floor(s_list).to(torch.int64) + 1  # at least 1 shot
         else:
@@ -73,31 +98,7 @@ class QNNSwapOriginal(nn.Module):
         return s_list
 
     def forward(self, x):
-        product_terms = self.fw_individual(x)                   # (N, batch_size)
-        alpha = self.alpha if not self.pos else (self.alpha ** 2)  # Ensure alpha is positive
-
-        # Convert to probabilities
-        p = (product_terms + 1) / 2
-        p = p.clamp(0.0, 1.0)
-        p = torch.nan_to_num(p, nan=0.5)
-
-        # Center using precomputed p_center
-        p_centered = p - self.p_center[:, None]
-
-        # Recover the shifted probability for variance calculation
-        p_hat = p_centered + self.p_center[:, None]
-        p_hat = p_hat.clamp(0.0, 1.0)  # make sure in [0,1]
-
-        p_hat = (1 - self.flip_prob) * p_hat + self.flip_prob * (1 - p_hat)
-
-        if self.noise:
-            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()  # (N, batch_size)
-            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v  # (N, batch_size)
-            p_hat = (p_hat_sampled - p_hat).detach() + p_hat  # keep gradient from original p_hat
-
-        sum_terms = torch.matmul(alpha, 2 * p_hat - 1) + self.beta
-
-        return sum_terms  # (batch_size,)
+        return self.forward_encoded(self.encode_x(x))
 
     def l1_loss(self):
         return torch.sum(torch.abs(self.alpha))

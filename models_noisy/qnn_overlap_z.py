@@ -3,6 +3,7 @@ import torch.nn as nn
 import numpy as np
 from scipy.stats import wasserstein_distance
 from helpers.helpers import train_model
+from models_noisy.encoding_utils import single_qubit_amplitudes, add_bias
 
 class QNNDirectOverlapZ(nn.Module):
 
@@ -22,40 +23,50 @@ class QNNDirectOverlapZ(nn.Module):
         self.beta = nn.Parameter(torch.randn(1))         # beta
 
     def fw_individual(self, x):
-        device = x.device
-        batch_size = x.shape[0]
-        n = (self.d+1) if self.bias else self.d
-        alpha = 2
+        x_encoded = self.encode_x(x)
+        return self._fw_individual_from_encoded(x_encoded)
 
+    def encode_x(self, x):
         if self.bias:
-            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=device)], dim=1)  # (batch, d+1)
+            x_bias = add_bias(x)
         else:
             x_bias = x
+        theta_x = x_bias.t()[None, None, :, :]  # (1, 1, n, batch)
+        x_a, x_b = single_qubit_amplitudes(theta_x, reps=self.reps, alpha=2)
+        x_a_bt = x_a.squeeze(0).squeeze(0).T  # (batch, n)
+        x_b_bt = x_b.squeeze(0).squeeze(0).T  # (batch, n)
+        return torch.stack([x_a_bt, x_b_bt], dim=-1)  # (batch, n, 2)
 
-        # Expand to common shape: (2^n, N, k, batch)
-        theta_x = x_bias.t()[None, None, :, :]  # (1, 1, d, batch_size)
-        theta_w = self.w[:, :, :, None]         # (N, k, d, 1)
+    def _fw_individual_from_encoded(self, x_ab):
+        n = x_ab.shape[1]
+        theta_w = self.w[:, :, :n, None]  # (N, k, n, 1)
 
-        def single_qubit_amplitudes(x, alpha, reps):
-            a = (1 + 0j) * torch.ones_like(x)
-            b = (0 + 0j) * torch.ones_like(x)
-            for _ in range(reps):
-                a_new = torch.exp(-1j * alpha * x / 2) * (a + b) / np.sqrt(2)
-                b_new = torch.exp( 1j * alpha * x / 2) * (a - b) / np.sqrt(2)
-                a, b = a_new, b_new
-            return a, b
+        w_a, w_b = single_qubit_amplitudes(theta_w, reps=self.reps, alpha=2)
 
-        x_a, x_b = single_qubit_amplitudes(theta_x, alpha, self.reps)
-        w_a, w_b = single_qubit_amplitudes(theta_w, alpha, self.reps)
+        x_a = x_ab[:, :, 0].T[None, None, :, :]  # (1, 1, n, batch)
+        x_b = x_ab[:, :, 1].T[None, None, :, :]  # (1, 1, n, batch)
 
-        # Expand x_a and x_b to match w_a and w_b for broadcasting
-        x_a = x_a.expand(self.N, self.k, -1, batch_size)
-        x_b = x_b.expand(self.N, self.k, -1, batch_size)
+        qubit_overlap = torch.conj(w_a) * x_a + torch.conj(w_b) * x_b  # (N, k, n, batch)
+        overlap = torch.prod(qubit_overlap, dim=2)  # (N, k, batch)
+        return torch.prod(torch.abs(overlap) ** 2, dim=1)  # (N, batch)
 
-        qubit_overlap = torch.conj(w_a) * x_a + torch.conj(w_b) * x_b
-        overlap = torch.prod(qubit_overlap, dim=2)  # product over qubits
+    def _logits_from_p(self, p):
+        alpha = self.alpha if not self.pos else (self.alpha ** 2)
 
-        return torch.prod(torch.abs(overlap)**2, dim=1)    # (N, batch_size)
+        p = p.clamp(0.0, 1.0)
+        p = torch.nan_to_num(p, nan=0.5)
+        p_hat = p
+
+        if self.noise:
+            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()
+            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v
+            p_hat = (p_hat_sampled - p_hat).detach() + p_hat
+
+        return torch.matmul(alpha, p_hat) + self.beta
+
+    def forward_encoded(self, x_ab):
+        p = self._fw_individual_from_encoded(x_ab)  # (N, batch)
+        return self._logits_from_p(p)
 
     def get_shots_per_term(self, p):
         if self.adaptive_shots:
@@ -69,20 +80,7 @@ class QNNDirectOverlapZ(nn.Module):
         return s_list
 
     def forward(self, x):
-        p = self.fw_individual(x)                   # (N, batch_size)
-        alpha = self.alpha if not self.pos else (self.alpha ** 2)  # Ensure alpha is positive
-
-        p = p.clamp(0.0, 1.0)
-        p = torch.nan_to_num(p, nan=0.5)
-        p_hat = p
-
-        if self.noise:
-            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()  # (N, batch_size)
-            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v  # (N, batch_size)
-            p_hat = (p_hat_sampled - p_hat).detach() + p_hat  # keep gradient from original p_hat
-
-        sum_terms = torch.matmul(alpha, p_hat)     # (batch_size,)
-        return sum_terms + self.beta    # (batch_size,)
+        return self.forward_encoded(self.encode_x(x))
 
     def l1_loss(self):
         return torch.sum(torch.abs(self.alpha))

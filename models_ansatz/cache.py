@@ -9,6 +9,8 @@ _CNOT_CACHE = {}
 
 _FULL_ENTANGLER_CACHE = {}
 
+_PARITY_SIGNS_CACHE = {}
+
 def _device_key(device):
     return str(device)
 
@@ -74,7 +76,28 @@ def get_full_entanglement(n_qubits, device=None):
 def clear_ansatz_caches():
     _FULL_ENTANGLER_CACHE.clear()
 
+def get_parity_signs(n_qubits, device=None, dtype=torch.float64):
+    # Returns a vector s of length 2**n_qubits with s[i] = +1 for even parity popcount(i), -1 for odd.
+    dev_key = _device_key(device)
+    dtype_str = str(dtype)
+    key = (int(n_qubits), dev_key, dtype_str)
+    s = _PARITY_SIGNS_CACHE.get(key)
+    if s is None:
+        dev = torch.device(device) if isinstance(device, str) else device
+        n = int(n_qubits)
+        dim = 2 ** n
+        indices = torch.arange(dim, device=dev, dtype=torch.int64)
+        bits = ((indices.unsqueeze(1) >> torch.arange(n, device=dev, dtype=torch.int64)) & 1)
+        parity = (bits.sum(dim=1) & 1).to(torch.int64)
+        s = (1 - 2 * parity).to(dtype=dtype)
+        _PARITY_SIGNS_CACHE[key] = s
+    return s
+
+def clear_measurement_caches():
+    _PARITY_SIGNS_CACHE.clear()
+
 def clear_all_caches():
     clear_qnn_caches()
     clear_featuremap_caches()
     clear_ansatz_caches()
+    clear_measurement_caches()

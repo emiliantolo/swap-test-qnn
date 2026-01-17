@@ -61,23 +61,43 @@ class QNNDirectOverlap(nn.Module):
 
     def fw_individual(self, x):
         """Compute direct overlap probabilities per module."""
+        x_encoded = self.encode_x(x)
+        return self._fw_individual_from_encoded(x_encoded)
+
+    def encode_x(self, x):
         batch_size = x.shape[0]
         if self.bias:
-            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=x.device)], dim=1)
+            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=x.device, dtype=x.dtype)], dim=1)
         else:
             x_bias = x
-            
-        x_bias = x_bias.unsqueeze(0).expand(self.N, -1, -1)
+        x_norm = torch.norm(x_bias, dim=1, keepdim=True)
+        return x_bias / x_norm
 
-        x_norm = torch.norm(x_bias, dim=2, keepdim=True)
+    def _fw_individual_from_encoded(self, x_normalized):
+        # Expand to (N, batch, d')
+        x_normalized = x_normalized.unsqueeze(0).expand(self.N, -1, -1)
         w_norm = torch.norm(self.w, dim=2, keepdim=True)
-        x_normalized = x_bias / x_norm
         w_normalized = self.w / w_norm
-
-        # Direct overlap probability: |<w|x>|^2
         overlap = torch.einsum("nkd,nbd->nkb", w_normalized, x_normalized)
-        p = torch.prod(overlap**2, dim=1)  # (N, batch_size)
-        return p
+        return torch.prod(overlap**2, dim=1)  # (N, batch)
+
+    def _logits_from_p(self, p):
+        alpha = self.alpha if not self.pos else self.alpha**2
+
+        p = p.clamp(0.0, 1.0)
+        p = torch.nan_to_num(p, nan=0.5)
+        p_hat = self.apply_noise(p)
+
+        if self.noise:
+            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()
+            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v
+            p_hat = (p_hat_sampled - p_hat).detach() + p_hat
+
+        return torch.matmul(alpha, p_hat) + self.beta
+
+    def forward_encoded(self, x_normalized):
+        p = self._fw_individual_from_encoded(x_normalized)  # (N, batch)
+        return self._logits_from_p(p)
 
     def get_shots_per_term(self, p):
         if self.adaptive_shots:
@@ -91,18 +111,4 @@ class QNNDirectOverlap(nn.Module):
         return s_list
 
     def forward(self, x):
-        """Forward pass: weighted sum for training (with optional noise)."""
-        p = self.fw_individual(x)  # (N, batch_size)
-        alpha = self.alpha if not self.pos else self.alpha**2
-
-        p = p.clamp(0.0, 1.0)
-        p = torch.nan_to_num(p, nan=0.5)
-        p_hat = self.apply_noise(p)
-
-        if self.noise:
-            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()  # (N, batch_size)
-            p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v  # (N, batch_size)
-            p_hat = (p_hat_sampled - p_hat).detach() + p_hat  # keep gradient from original p_hat
-
-        logits = torch.matmul(alpha, p_hat) + self.beta
-        return logits
+        return self.forward_encoded(self.encode_x(x))

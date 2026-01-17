@@ -181,7 +181,7 @@ def main():
         plt.savefig(plot_file)
         plt.gca().clear()
 
-        fold_colors = sns.color_palette("tab20", n_colors=args.n_splits)
+        fold_colors = sns.color_palette("tab20", n_colors=len(folds))
 
         columns = 2
         lines = math.ceil(len(dist_dict.keys()) / columns)

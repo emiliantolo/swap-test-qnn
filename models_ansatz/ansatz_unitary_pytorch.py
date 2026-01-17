@@ -28,6 +28,18 @@ class PyTorchEfficientSU2(nn.Module):
         if not trainable_theta:
             self._build_static()
 
+    def _reset_cached(self):
+        self.entangler = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
+        self.unitary = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
+
+    def _build_static(self):
+        self.unitary = self.get_unitary().detach()
+
+    def _after_load(self):
+        self._reset_cached()
+        if not self.theta.requires_grad:
+            self._build_static()
+
     def _rotation_layer_from_block(self, block):
         n = self.n_qubits
         RYs = block[:n]
@@ -37,23 +49,10 @@ class PyTorchEfficientSU2(nn.Module):
             single_ops.append(RZ(RZs[q]) @ RY(RYs[q]))
         return kron_mat(single_ops)
 
-    def _build_static(self):
-        device = self.theta.device
-        self.entangler = get_full_entanglement(self.n_qubits, device=device)
-        # Uses self.entangler if theta is frozen; safe because it's now materialized.
-        self.unitary = self.get_unitary().detach()
-
     def _entangler(self):
         if self.entangler.numel() == 0:
             self.entangler = get_full_entanglement(self.n_qubits, device=self.theta.device)
         return self.entangler
-
-    def _after_load(self):
-        # theta may have been overwritten; rebuild derived unitaries if frozen
-        self.entangler = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
-        self.unitary = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
-        if not self.theta.requires_grad:
-            self._build_static()
 
     def get_unitary(self):
         theta = self.theta
@@ -112,6 +111,18 @@ class PyTorchRealAmplitudes(nn.Module):
         if not trainable_theta:
             self._build_static()
 
+    def _reset_cached(self):
+        self.entangler = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
+        self.unitary = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
+
+    def _build_static(self):
+        self.unitary = self.get_unitary().detach()
+
+    def _after_load(self):
+        self._reset_cached()
+        if not self.theta.requires_grad:
+            self._build_static()
+
     def _rotation_layer_from_block(self, block):
         n = self.n_qubits
         RYs = block[:n]
@@ -120,21 +131,10 @@ class PyTorchRealAmplitudes(nn.Module):
             single_ops.append(RY(RYs[q]))
         return kron_mat(single_ops)
 
-    def _build_static(self):
-        device = self.theta.device
-        self.entangler = get_full_entanglement(self.n_qubits, device=device)
-        self.unitary = self.get_unitary().detach()
-
     def _entangler(self):
         if self.entangler.numel() == 0:
             self.entangler = get_full_entanglement(self.n_qubits, device=self.theta.device)
         return self.entangler
-
-    def _after_load(self):
-        self.entangler = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
-        self.unitary = torch.empty(0, dtype=torch.cdouble, device=self.theta.device)
-        if not self.theta.requires_grad:
-            self._build_static()
 
     def get_unitary(self):
         theta = self.theta

@@ -8,7 +8,7 @@ def load_data(filename, device):
     df = pd.read_csv(filename)
     X = df.iloc[:, :-1].values
     y = df.iloc[:, -1].values
-    return torch.tensor(X, dtype=torch.float32).to(device), torch.tensor(y, dtype=torch.float32).to(device)
+    return torch.tensor(X, dtype=torch.float64).to(device), torch.tensor(y, dtype=torch.float64).to(device)
 
 def save_fold_data(dataset_name, fold, X_train, y_train, X_test, y_test):
     fold_dir = os.path.join("folds", dataset_name.split('.')[0])
