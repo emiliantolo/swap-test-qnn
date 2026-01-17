@@ -1,0 +1,64 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 10000, "patience": 10000,
+        "runs": 1
+    },
+    "configs": [
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "bias": true},
+
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "bias": true},
+
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 1, "k": 1, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "bias": true},
+        {"model_name": "joint_ansatz_nn", "N": 4, "k": 4, "trainable_weights": true, "trainable_theta": false, "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "bias": true},
+
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "amplitude", "reps": 3, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "amplitude", "reps": 3, "data_reps": 3, "bias": true},
+
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "Z", "reps": 3, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "Z", "reps": 3, "data_reps": 3, "bias": true},
+
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "RealAmplitudes", "encoding": "ZZ", "reps": 3, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "reps": 1, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "reps": 1, "data_reps": 3, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "reps": 3, "data_reps": 1, "bias": true},
+        {"model_name": "variational_ansatz", "lr": 0.1, "ansatz": "EfficientSU2", "encoding": "ZZ", "reps": 3, "data_reps": 3, "bias": true},
+
+        {"model_name": "qnn_swap_original", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_swap_original", "N": 4, "k": 4, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_swap_original_z", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_swap_original_z", "N": 4, "k": 4, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_swap_original_zz", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_swap_original_zz", "N": 4, "k": 4, "lr": 0.1, "bias": true},
+
+        {"model_name": "qnn_overlap", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_overlap", "N": 4, "k": 4, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_overlap_z", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_overlap_z", "N": 4, "k": 4, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_overlap_zz", "N": 1, "k": 1, "lr": 0.1, "bias": true},
+        {"model_name": "qnn_overlap_zz", "N": 4, "k": 4, "lr": 0.1, "bias": true}
+    ]
+}

@@ -60,22 +60,26 @@ class JointAnsatzModule(nn.Module):
         batch_size = x.shape[0]
         x_bias = torch.cat([x, torch.ones((batch_size, 1), device=x.device, dtype=x.dtype)], dim=1) if self.bias else x
         return self.get_data_vector(x_bias, encoding=self.encoding)
-
+    
     def forward_encoded(self, psi_x):
-        batch_size = psi_x.shape[0]
+        batch_size, dim_reg = psi_x.shape[0], psi_x.shape[1]
         device = psi_x.device
         psi_w = self.get_data_vector(self.weight, encoding=self.encoding)
         psi_w = psi_w.repeat(batch_size, 1)
         psi_in = kron_vec([psi_x, psi_w])
         psi_out = self.U_ansatz(psi_in)
-        # cnots = full_entanglement(self.n_qubits - 1)
-        # psi_out = torch.matmul(psi_in, cnots.T)
-        ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble, device=device)
-        ancilla[:, 0] = 1.0
-        psi_in_swap = kron_vec([ancilla, psi_out])
-        U_swaptest = get_swap_test_unitary(self.n_qubits, device=device)
-        psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
-        p0 = p0_ancilla(psi_final)
+        # Explicit: SWAP-test via ancilla qubit
+        # ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble, device=device)
+        # ancilla[:, 0] = 1.0
+        # psi_in_swap = kron_vec([ancilla, psi_out])
+        # U_swaptest = get_swap_test_unitary(self.n_qubits, device=device)
+        # psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
+        # p0 = p0_ancilla(psi_final)
+        # Analytic: p0 = (1 + <psi|SWAP|psi>) / 2
+        psi_mat = psi_out.view(batch_size, dim_reg, dim_reg)
+        psi_swapped = psi_mat.transpose(1, 2).reshape(batch_size, -1)
+        swap_expect = torch.sum(psi_out.conj() * psi_swapped, dim=1).real
+        p0 = (1.0 + swap_expect) / 2.0
         if self.noise:
             counts = torch.ones((batch_size,), device=device, dtype=torch.float64) * self.shots
             p0_sampled = torch.binomial(counts, p0) / self.shots
