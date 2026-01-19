@@ -6,7 +6,7 @@ from helpers.helpers import train_model
 
 class QNNDirectOverlapZZ(nn.Module):
 
-    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, **kwargs):
+    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, dtype=torch.float64, **kwargs):
         super(QNNDirectOverlapZZ, self).__init__()
         self.N = N
         self.k = k
@@ -16,9 +16,9 @@ class QNNDirectOverlapZZ(nn.Module):
         self.noise = noise
         self.shots = shots
         self.adaptive_shots = adaptive_shots
-        self.w = nn.Parameter(torch.randn(N, k, (d+1) if bias else d))  # w_ijz
-        self.alpha = nn.Parameter(torch.randn(self.N))   # alpha_i
-        self.beta = nn.Parameter(torch.randn(1))         # beta
+        self.w = nn.Parameter(torch.randn(N, k, (d + 1) if bias else d, dtype=dtype))  # w_ijz
+        self.alpha = nn.Parameter(torch.randn(self.N, dtype=dtype))   # alpha_i
+        self.beta = nn.Parameter(torch.randn(1, dtype=dtype))         # beta
 
     def fw_individual(self, x):
         x_bias = self.encode_x(x)
@@ -32,7 +32,7 @@ class QNNDirectOverlapZZ(nn.Module):
 
         z = torch.arange(2 ** n, device=device)[:, None]
         bits = (z >> torch.arange(n, device=device)[None, :]) & 1
-        sign_z = (1 - 2 * bits).to(torch.float64)  # (2^n, n)
+        sign_z = (1 - 2 * bits).to(dtype=x_bias.dtype)  # (2^n, n)
 
         phase_x = torch.einsum('zn,bn->zb', sign_z, x_bias)  # (2^n, batch)
         phase_w = torch.einsum('zn,Nkn->zNk', sign_z, self.w)  # (2^n, N, k)
@@ -76,7 +76,7 @@ class QNNDirectOverlapZZ(nn.Module):
         p_hat = p
 
         if self.noise:
-            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()
+            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).to(dtype=p_hat.dtype)
             p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v
             p_hat = (p_hat_sampled - p_hat).detach() + p_hat
 
@@ -94,7 +94,7 @@ class QNNDirectOverlapZZ(nn.Module):
             s_list = s_list / torch.sum(s_list) * self.shots
             s_list = torch.floor(s_list).to(torch.int64) + 1  # at least 1 shot
         else:
-            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64)
+            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64, device=p.device)
         return s_list
 
     def forward(self, x):

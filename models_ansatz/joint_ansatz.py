@@ -24,7 +24,7 @@ class JointAnsatzModule(nn.Module):
         self.shots = shots
         self.encoding = encoding
         if weight_init is None:
-            weight_init = torch.randn(d + 1 if bias else d)
+            weight_init = torch.randn(d + 1 if bias else d, dtype=torch.float64)
         self.weight = nn.Parameter(weight_init, requires_grad=trainable_weights)
         if ansatz == 'EfficientSU2':
             if theta_init is None:

@@ -7,7 +7,7 @@ from torch.linalg import matrix_exp
 
 class QNNSwapOriginalSeparate(nn.Module):
 
-    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, lambda_loss=1e-8, precondition=False, flip_prob=0, **kwargs):
+    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, lambda_loss=1e-8, precondition=False, flip_prob=0, dtype=torch.float64, **kwargs):
         super(QNNSwapOriginalSeparate, self).__init__()
         self.N = N
         self.k = k
@@ -22,13 +22,13 @@ class QNNSwapOriginalSeparate(nn.Module):
         self.flip_prob = flip_prob
         if precondition:
             # Raw parameters for skew-symmetric generators
-            self.R_raw = nn.Parameter(torch.randn(N, d + 1, d + 1))
+            self.R_raw = nn.Parameter(torch.randn(N, d + 1, d + 1, dtype=dtype))
             #self.R_raw = nn.Parameter(torch.eye(d+1).repeat(N, 1, 1) + 0.01*torch.randn(N, d+1, d+1))
-        self.w = nn.Parameter(torch.randn(N, k, d + 1))  # w_ijz
-        self.alpha = nn.Parameter(torch.randn(self.N))   # alpha_i
-        self.beta = nn.Parameter(torch.randn(1))         # beta
-        # Placeholder for precomputed centering
-        self.p_center = torch.zeros(N)
+        self.w = nn.Parameter(torch.randn(N, k, d + 1, dtype=dtype))  # w_ijz
+        self.alpha = nn.Parameter(torch.randn(self.N, dtype=dtype))   # alpha_i
+        self.beta = nn.Parameter(torch.randn(1, dtype=dtype))         # beta
+        # Placeholder for precomputed centering (moves with .to(device/dtype))
+        self.register_buffer("p_center", torch.zeros(N, dtype=dtype))
 
     def _squared_inner_products_from_xbias(self, x_bias):
         if self.precondition:
@@ -62,7 +62,7 @@ class QNNSwapOriginalSeparate(nn.Module):
 
         if self.noise:
             shot_v = self.get_shots_per_term(torch.prod(2 * p_hat - 1, dim=1))
-            shot_vv = (shot_v // self.k)[:, None, None].expand(-1, p_hat.shape[1], p_hat.shape[2]).float()
+            shot_vv = (shot_v // self.k)[:, None, None].expand(-1, p_hat.shape[1], p_hat.shape[2]).to(dtype=p_hat.dtype)
             p_hat_sampled = torch.binomial(shot_vv, p_hat) / shot_vv
             p_hat = (p_hat_sampled - p_hat).detach() + p_hat
 
@@ -80,7 +80,7 @@ class QNNSwapOriginalSeparate(nn.Module):
             s_list = s_list / torch.sum(s_list) * self.shots
             s_list = torch.floor(s_list).to(torch.int64) + 1  # at least 1 shot
         else:
-            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64)
+            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64, device=p.device)
         return s_list
 
     def l1_loss(self):

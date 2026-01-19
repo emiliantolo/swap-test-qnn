@@ -30,11 +30,11 @@ def _align_encoded_to_model(encoded, model_device, model_dtype):
 def _supports_encoded_inputs(model):
     return hasattr(model, 'encode_x') and hasattr(model, 'forward_encoded')
 
-def load_data(filename, device):
+def load_data(filename, device, dtype=torch.float64):
     df = pd.read_csv(filename)
     X = df.iloc[:, :-1].values
     y = df.iloc[:, -1].values
-    return torch.tensor(X, dtype=torch.float64).to(device), torch.tensor(y, dtype=torch.float64).to(device)
+    return torch.tensor(X, dtype=dtype).to(device), torch.tensor(y, dtype=dtype).to(device)
 
 class BinaryHingeLoss(nn.Module):
     def __init__(self):

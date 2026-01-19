@@ -4,7 +4,7 @@ import numpy as np
 from helpers.helpers import train_model
 
 class QNNDirectOverlap(nn.Module):
-    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, flip_prob=0, noise_model="exp", **kwargs):
+    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, flip_prob=0, noise_model="exp", dtype=torch.float64, **kwargs):
         super(QNNDirectOverlap, self).__init__()
         self.N = N
         self.k = k
@@ -16,9 +16,9 @@ class QNNDirectOverlap(nn.Module):
         self.adaptive_shots = adaptive_shots
         self.flip_prob = flip_prob
         self.noise_model = noise_model
-        self.w = nn.Parameter(torch.randn(N, k, d+1))  # module weights
-        self.alpha = nn.Parameter(torch.randn(N))
-        self.beta = nn.Parameter(torch.randn(1))
+        self.w = nn.Parameter(torch.randn(N, k, d + 1, dtype=dtype))  # module weights
+        self.alpha = nn.Parameter(torch.randn(N, dtype=dtype))
+        self.beta = nn.Parameter(torch.randn(1, dtype=dtype))
 
     def get_n_qubits(self):
         return self.k * (self.d + 1 if self.bias else self.d)
@@ -89,7 +89,7 @@ class QNNDirectOverlap(nn.Module):
         p_hat = self.apply_noise(p)
 
         if self.noise:
-            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).float()
+            shot_v = self.get_shots_per_term(p_hat)[:, None].expand(-1, p_hat.shape[1]).to(dtype=p_hat.dtype)
             p_hat_sampled = torch.binomial(shot_v, p_hat) / shot_v
             p_hat = (p_hat_sampled - p_hat).detach() + p_hat
 
@@ -107,7 +107,7 @@ class QNNDirectOverlap(nn.Module):
             s_list = s_list / torch.sum(s_list) * self.shots
             s_list = torch.floor(s_list).to(torch.int64) + 1  # at least 1 shot
         else:
-            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64)
+            s_list = torch.full((self.N,), fill_value=self.shots // self.N, dtype=torch.int64, device=p.device)
         return s_list
 
     def forward(self, x):

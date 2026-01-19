@@ -130,8 +130,8 @@ def main():
                         else:
                             model_file = None
                         y_hat = test_model(model, X_test, y_test)
-                        accuracy = accuracy_score(y_test.cpu().numpy(), y_hat.cpu().numpy())
-                        f1 = f1_score(y_test.cpu().numpy(), y_hat.cpu().numpy())
+                        accuracy = accuracy_score(y_test.detach().cpu().numpy(), y_hat.cpu().numpy())
+                        f1 = f1_score(y_test.detach().cpu().numpy(), y_hat.cpu().numpy())
                         acc.append(accuracy)
                         if shots < 0 and run == 0:
                             dist_dict[key]['alpha'] = model.alpha.detach().cpu().numpy()
