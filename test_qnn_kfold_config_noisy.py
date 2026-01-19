@@ -34,8 +34,7 @@ def main():
     parser.add_argument("--seed", type=int, default=123, help="RNG seed.")
     parser.add_argument("--verbose", action=argparse.BooleanOptionalAction, default=True, help="Verbose output.")
 
-    parser.add_argument("--shots", type=str, default="64,1024,16384", help="Comma-separated list of shot values for simulation.")
-
+    parser.add_argument("--shots", type=str, default="-1,64,1024,16384", help="Comma-separated list of shot values for simulation.")
     parser.add_argument("--N", type=int, default=5, help="Swap test count.")
     parser.add_argument("--k", type=int, default=1, help="Factor module count.")
     parser.add_argument("--lr", type=float, default=1.0, help="Learning rate.")
@@ -63,8 +62,7 @@ def main():
         d_list = list(map(int, args.d.split(',')))
         data = [datasets[d] for d in d_list]
 
-    shot_values = [-1]
-    shot_values.extend(list(map(int, args.shots.split(','))))
+    shot_values = list(sorted(set(map(int, args.shots.split(',')))))
 
     if not os.path.exists(args.logdir):
         os.makedirs(args.logdir)
