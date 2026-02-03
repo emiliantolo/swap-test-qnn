@@ -13,31 +13,35 @@ class VariationalAnsatz(nn.Module):
     - applies ansatz unitary to the register
     - measures all qubits to get expectation value of Z^{n}
     """
-    def __init__(self, d, bias=True, ansatz='EfficientSU2', reps=1, data_reps=1, noise=False, shots=8192, theta_init=None, encoding='amplitude', output='parity', **kwargs):
+    def __init__(self, d, bias=True, ansatz='EfficientSU2', reps=1, noise=False, shots=8192, theta_init=None, encoding='amplitude', output='parity', **kwargs):
         super().__init__()
         self.d = d
         self.bias = bias
         self.n_qubits = math.ceil(math.log2(d + 1 if bias else d)) if encoding == 'amplitude' else (d + 1 if bias else d)
         self.reps = reps
-        self.data_reps = data_reps
         self.noise = noise
         self.shots = shots
         self.encoding = encoding
         self.output = output
         self.alpha = nn.Parameter(torch.randn(1, dtype=torch.float64))
         self.beta = nn.Parameter(torch.randn(1, dtype=torch.float64))
+        # Interleaved encoding and ansatz layers
+        self.U_ansatzes = nn.ModuleList([self.get_ansatz(ansatz, theta_init=theta_init[i]) for i in range(reps)])
+
+    def get_ansatz(self, ansatz, theta_init=None):
         if ansatz == 'EfficientSU2':
             if theta_init is None:
-                theta_init = torch.randn(2 * self.n_qubits * (self.reps + 1), dtype=torch.float64)
-            self.U_ansatz = PyTorchEfficientSU2(self.n_qubits, self.reps, theta_init=theta_init, trainable_theta=True)
+                theta_init = torch.randn(2 * self.n_qubits * 2, dtype=torch.float64)
+            U_ansatz = PyTorchEfficientSU2(self.n_qubits, 1, theta_init=theta_init, trainable_theta=True)
         elif ansatz == 'RealAmplitudes':
             if theta_init is None:
-                theta_init = torch.randn(self.n_qubits * (self.reps + 1), dtype=torch.float64)
-            self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits, self.reps, theta_init=theta_init, trainable_theta=True)
+                theta_init = torch.randn(self.n_qubits * 2, dtype=torch.float64)
+            U_ansatz = PyTorchRealAmplitudes(self.n_qubits, 1, theta_init=theta_init, trainable_theta=True)
         else:
             raise ValueError("Unknown ansatz type.")
+        return U_ansatz
 
-    def get_data_vector(self, data, encoding='amplitude', data_reps=1):
+    def get_data_vector(self, data, encoding='amplitude', reps=1):
         if data.dim() == 1:
             data = data.unsqueeze(0)
         batch_size, d = data.shape
@@ -46,13 +50,25 @@ class VariationalAnsatz(nn.Module):
         elif encoding == 'phase':
             psi_data = phase_encoding_register(data)
         elif encoding == 'Z':
-            psi_data = ZFeatureMap_unitary(data, reps=data_reps) @ get_zero_state(d, device=data.device)
+            psi_data = ZFeatureMap_unitary(data, reps=reps) @ get_zero_state(d, device=data.device)
         elif encoding == 'ZZ':
-            psi_data = ZZFeatureMap_unitary(data, reps=data_reps) @ get_zero_state(d, device=data.device)
+            psi_data = ZZFeatureMap_unitary(data, reps=reps) @ get_zero_state(d, device=data.device)
         else:
             raise ValueError("Unknown encoding type.")
         return psi_data
     
+    def get_data_unitary(self, data, encoding='Z', reps=1):
+        if data.dim() == 1:
+            data = data.unsqueeze(0)
+        batch_size, d = data.shape
+        if encoding == 'Z':
+            U_data = ZFeatureMap_unitary(data, reps=reps)
+        elif encoding == 'ZZ':
+            U_data = ZZFeatureMap_unitary(data, reps=reps)
+        else:
+            raise ValueError("Data unitary can only be constructed for 'Z' or 'ZZ' encoding.")
+        return U_data
+
     def get_counts(self, probs):
         probs = probs.clamp_min(0)
         probs = probs / probs.sum(dim=1, keepdim=True)
@@ -99,8 +115,23 @@ class VariationalAnsatz(nn.Module):
     def encode_x(self, x):
         batch_size = x.shape[0]
         x_bias = torch.cat([x, torch.ones((batch_size, 1), device=x.device, dtype=x.dtype)], dim=1) if self.bias else x
-        return self.get_data_vector(x_bias, encoding=self.encoding, data_reps=self.data_reps)
+        psi_x = self.get_data_vector(x_bias, encoding=self.encoding)
+        # Precompute data unitary for reuploading to avoid recomputation during training
+        if self.reps > 1 and self.encoding in ['Z', 'ZZ']:
+            U_data = self.get_data_unitary(x_bias, encoding=self.encoding, reps=1)
+        else:
+            U_data = None
+        return (psi_x, U_data)
 
-    def forward_encoded(self, psi_x):
-        psi_out = self.U_ansatz(psi_x)
+    def forward_encoded(self, x_prepared):
+        # x_prepared is (psi_x, U_data) - both precomputed to avoid redundant computation
+        psi_x, U_data = x_prepared
+        psi_out = self.U_ansatzes[0](psi_x)
+        for U_ansatz in self.U_ansatzes[1:]:
+            # Data reuploading (only with Z or ZZ encoding) - use precomputed unitary
+            if U_data is not None:
+                # psi_out: (batch, dim), U_data: (batch, dim, dim)
+                # Apply psi @ U.T for each batch element
+                psi_out = (psi_out.unsqueeze(-2) @ U_data.transpose(-1, -2)).squeeze(-2)
+            psi_out = U_ansatz(psi_out)
         return self.alpha * self.output_measurement(psi_out) + self.beta

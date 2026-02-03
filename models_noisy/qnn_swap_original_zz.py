@@ -3,10 +3,11 @@ import torch.nn as nn
 import numpy as np
 from scipy.stats import wasserstein_distance
 from helpers.helpers import train_model
+from models_noisy.cache import get_sign_patterns, mark_parameter_frozen, get_cached_frozen_weight_computation, cache_frozen_weight_computation
 
 class QNNSwapOriginalZZ(nn.Module):
 
-    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, dtype=torch.float64, **kwargs):
+    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, trainable_weights=True, dtype=torch.float64, **kwargs):
         super(QNNSwapOriginalZZ, self).__init__()
         self.N = N
         self.k = k
@@ -16,59 +17,78 @@ class QNNSwapOriginalZZ(nn.Module):
         self.noise = noise
         self.shots = shots
         self.adaptive_shots = adaptive_shots
-        self.w = nn.Parameter(torch.randn(N, k, (d + 1) if bias else d, dtype=dtype))  # w_ijz
+        self.trainable_weights = trainable_weights
+        self.w = nn.Parameter(torch.randn(N, k, (d + 1) if bias else d, dtype=dtype), requires_grad=trainable_weights)  # w_ijz
         self.alpha = nn.Parameter(torch.randn(self.N, dtype=dtype))   # alpha_i
         self.beta = nn.Parameter(torch.randn(1, dtype=dtype))         # beta
+        if not trainable_weights:
+            mark_parameter_frozen(self.w)
 
     def fw_individual(self, x):
-        x_bias = self.encode_x(x)
-        return self._fw_individual_from_xbias(x_bias)
+        x_prepared = self.encode_x(x)
+        return self._fw_individual_from_xbias(x_prepared)
+    def _get_or_cache_theta_w(self, n, sign_z, device):
+        """Get theta_w angles for ZZ interaction, using cache if available."""
+        cached = get_cached_frozen_weight_computation(self.w, 'theta_w', params_key=(n,))
+        if cached is None:
+            alpha = 2
+            phase_w = torch.einsum('zn,Nkn->zNk', sign_z, self.w)  # (2^n, N, k)
 
-    def _fw_individual_from_xbias(self, x_bias):
-        device = x_bias.device
-        batch_size = x_bias.shape[0]
-        n = (self.d+1) if self.bias else self.d
-        alpha = 2
+            pairs = torch.triu_indices(n, n, offset=1, device=device)
+            I, J = pairs[0], pairs[1]
+            pair_signs = sign_z[:, I] * sign_z[:, J]  # (2^n, num_pairs)
 
-        z = torch.arange(2 ** n, device=device)[:, None]
-        bits = (z >> torch.arange(n, device=device)[None, :]) & 1
-        sign_z = (1 - 2 * bits).to(dtype=x_bias.dtype)
+            zz_w = (np.pi - self.w[:, :, I]) * (np.pi - self.w[:, :, J])  # (N, k, num_pairs)
+            zz_phase_w = torch.einsum('zp,Nkp->zNk', pair_signs, zz_w)  # (2^n, N, k)
 
-        phase_x = torch.einsum('zn,bn->zb', sign_z, x_bias)  # (2^n, batch)
-        phase_w = torch.einsum('zn,Nkn->zNk', sign_z, self.w)  # (2^n, N, k)
+            theta_w = alpha / 2 * (phase_w + zz_phase_w)  # (2^n, N, k)
+            cache_frozen_weight_computation(self.w, 'theta_w', theta_w, params_key=(n,))
+        else:
+            theta_w = cached
 
-        pairs = torch.triu_indices(n, n, offset=1, device=device)
-        I, J = pairs[0], pairs[1]
-        pair_signs = sign_z[:, I] * sign_z[:, J]
+        return theta_w
 
-        zz_x = (np.pi - x_bias[:, I]) * (np.pi - x_bias[:, J])   # (batch, num_pairs)
-        zz_w = (np.pi - self.w[:, :, I]) * (np.pi - self.w[:, :, J])  # (N, k, num_pairs)
+    def _fw_individual_from_xbias(self, x_prepared):
+        # x_prepared is already computed: (theta_x, sign_z, device, n)
+        theta_x, sign_z, device, n = x_prepared
+        theta_w = self._get_or_cache_theta_w(n, sign_z, device)  # (2^n, N, k)
 
-        zz_phase_x = torch.einsum('zp,bp->zb', pair_signs, zz_x)  # (2^n, batch)
-        zz_phase_w = torch.einsum('zp,Nkp->zNk', pair_signs, zz_w)  # (2^n, N, k)
+        theta_x_expanded = theta_x[:, None, None, :]  # (2^n, 1, 1, batch)
+        theta_w_expanded = theta_w[:, :, :, None]  # (2^n, N, k, 1)
 
-        theta_x = alpha / 2 * (phase_x + zz_phase_x)  # (2^n, batch)
-        theta_w = alpha / 2 * (phase_w + zz_phase_w)  # (2^n, N, k)
-
-        # Expand to common shape: (2^n, N, k, batch)
-        theta_x = theta_x[:, None, None, :]  # (2^n, 1, 1, batch)
-        theta_w = theta_w[:, :, :, None]     # (2^n, N, k, 1)
-
-        # Overlap: sum exp(i(theta_x - theta_w)) over z
-        exp_phase = torch.exp(1j * (theta_x - theta_w))  # (2^n, N, k, batch)
+        exp_phase = torch.exp(1j * (theta_x_expanded - theta_w_expanded))  # (2^n, N, k, batch)
         overlap = exp_phase.mean(dim=0)  # (N, k, batch)
 
-        return torch.prod(torch.abs(overlap)**2, dim=1)    # (N, batch_size)
+        return torch.prod(torch.abs(overlap)**2, dim=1)  # (N, batch)
 
     def encode_x(self, x):
         device = x.device
         batch_size = x.shape[0]
         if self.bias:
-            return torch.cat([x, torch.ones(batch_size, 1, device=device, dtype=x.dtype)], dim=1)
-        return x
+            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=device, dtype=x.dtype)], dim=1)
+        else:
+            x_bias = x
+        
+        # Prepare theta_x (2^n, batch) to avoid redundant computation during training
+        n = (self.d+1) if self.bias else self.d
+        alpha = 2
+        
+        sign_z = get_sign_patterns(n, device=device, dtype=x_bias.dtype)
+        
+        phase_x = torch.einsum('zn,bn->zb', sign_z, x_bias)  # (2^n, batch)
+        
+        pairs = torch.triu_indices(n, n, offset=1, device=device)
+        I, J = pairs[0], pairs[1]
+        pair_signs = sign_z[:, I] * sign_z[:, J]  # (2^n, num_pairs)
+        
+        zz_x = (np.pi - x_bias[:, I]) * (np.pi - x_bias[:, J])  # (batch, num_pairs)
+        zz_phase_x = torch.einsum('zp,bp->zb', pair_signs, zz_x)  # (2^n, batch)
+        
+        theta_x = alpha / 2 * (phase_x + zz_phase_x)  # (2^n, batch)
+        return (theta_x, sign_z, device, n)  # Return prepared format
 
-    def forward_encoded(self, x_bias):
-        product_terms = self._fw_individual_from_xbias(x_bias)  # (N, batch)
+    def forward_encoded(self, x_prepared):
+        product_terms = self._fw_individual_from_xbias(x_prepared)  # (N, batch)
         alpha = self.alpha if not self.pos else (self.alpha ** 2)
 
         p_hat = (product_terms + 1) / 2
@@ -83,8 +103,8 @@ class QNNSwapOriginalZZ(nn.Module):
     def get_shots_per_term(self, p):
         if self.adaptive_shots:
             alpha = self.alpha if not self.pos else (self.alpha ** 2)  # Ensure alpha is positive
-            var_factor = torch.sqrt(torch.mean(p * (1 - p), dim=1))  # (N,)
-            s_list = torch.abs(alpha.detach()) * var_factor.detach()
+            # var_factor = torch.sqrt(torch.mean(p * (1 - p), dim=1))  # (N,)
+            s_list = torch.abs(alpha.detach())# * var_factor.detach()
             s_list = s_list / torch.sum(s_list) * self.shots
             s_list = torch.floor(s_list).to(torch.int64) + 1  # at least 1 shot
         else:

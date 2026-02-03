@@ -4,10 +4,11 @@ import numpy as np
 from scipy.stats import wasserstein_distance
 from helpers.helpers import load_data, train_model, test_model
 from torch.linalg import matrix_exp
+from models_noisy.cache import mark_parameter_frozen, get_cached_frozen_weight_computation, cache_frozen_weight_computation
 
 class QNNSwapOriginal(nn.Module):
 
-    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, lambda_loss=1e-8, precondition=False, flip_prob=0, dtype=torch.float64, **kwargs):
+    def __init__(self, N, k, d, bias=True, pos=False, noise=False, shots=8192, adaptive_shots=False, lambda_loss=1e-8, precondition=False, flip_prob=0, trainable_weights=True, dtype=torch.float64, **kwargs):
         super(QNNSwapOriginal, self).__init__()
         self.N = N
         self.k = k
@@ -20,15 +21,18 @@ class QNNSwapOriginal(nn.Module):
         self.lambda_loss = lambda_loss
         self.precondition = precondition
         self.flip_prob = flip_prob
+        self.trainable_weights = trainable_weights
         if precondition:
             # Raw parameters for skew-symmetric generators
             self.R_raw = nn.Parameter(torch.randn(N, d + 1, d + 1, dtype=dtype))
             #self.R_raw = nn.Parameter(torch.eye(d+1).repeat(N, 1, 1) + 0.01*torch.randn(N, d+1, d+1))
-        self.w = nn.Parameter(torch.randn(N, k, d + 1, dtype=dtype))  # w_ijz
+        self.w = nn.Parameter(torch.randn(N, k, d + 1, dtype=dtype, requires_grad=trainable_weights))  # w_ijz
         self.alpha = nn.Parameter(torch.randn(self.N, dtype=dtype))   # alpha_i
         self.beta = nn.Parameter(torch.randn(1, dtype=dtype))         # beta
         # Placeholder for precomputed centering
         self.register_buffer("p_center", torch.zeros(N, dtype=dtype))
+        if not trainable_weights:
+            mark_parameter_frozen(self.w)
 
     def make_R(self):
         """Return list of orthogonal matrices R_i via exp(skew-symmetric)."""
@@ -42,28 +46,44 @@ class QNNSwapOriginal(nn.Module):
             self.p_center = 0.5 * (1 + prod_terms.mean(dim=1))  # mean over batch
 
     def fw_individual(self, x):
-        x_bias = self.encode_x(x)
-        return self._fw_individual_from_xbias(x_bias)
+        x_prepared = self.encode_x(x)
+        return self._fw_individual_from_xbias(x_prepared)
 
-    def _fw_individual_from_xbias(self, x_bias):
-        if self.precondition:
-            R = self.make_R()  # (N, d+1, d+1)
-            x_bias_n = torch.einsum("nij,bj->nbi", R, x_bias)
+    def _get_or_cache_w_normalized(self):
+        """Get normalized weights, using cache if available."""
+        cached = get_cached_frozen_weight_computation(self.w, 'w_normalized')
+        if cached is None:
+            w_norm = torch.norm(self.w, dim=2, keepdim=True)
+            w_normalized = self.w / w_norm
+            cache_frozen_weight_computation(self.w, 'w_normalized', w_normalized)
         else:
-            x_bias_n = x_bias.unsqueeze(0).expand(self.N, -1, -1)  # (N, batch, d+1)
-        x_norm = torch.norm(x_bias_n, dim=2, keepdim=True)  # (N, batch, 1)
-        w_norm = torch.norm(self.w, dim=2, keepdim=True)    # (N, k, 1)
-        x_normalized = x_bias_n / x_norm
-        w_normalized = self.w / w_norm
-        squared_inner_products = torch.einsum("nkd,nbd->nkb", w_normalized, x_normalized) ** 2
+            w_normalized = cached
+        return w_normalized
+
+    def _fw_individual_from_xbias(self, x_prepared):
+        # x_prepared is already normalized: (N, batch, d+1) with x_norm applied
+        x_bias_n, x_norm = x_prepared
+        w_normalized = self._get_or_cache_w_normalized()  # (N, k, d+1)
+        x_normalized = x_bias_n / x_norm  # (N, batch, d+1)
+        squared_inner_products = torch.einsum("nkd,nbd->nkb", w_normalized, x_normalized) ** 2  # (N, k, batch)
         return torch.prod(squared_inner_products, dim=1)  # (N, batch)
 
     def encode_x(self, x):
         device = x.device
         batch_size = x.shape[0]
         if self.bias:
-            return torch.cat([x, torch.ones(batch_size, 1, device=device, dtype=x.dtype)], dim=1)
-        return x
+            x_bias = torch.cat([x, torch.ones(batch_size, 1, device=device, dtype=x.dtype)], dim=1)
+        else:
+            x_bias = x
+        
+        # Prepare normalized format (N, batch, d+1) to avoid redundant computation during training
+        if self.precondition:
+            R = self.make_R()  # (N, d+1, d+1)
+            x_bias_n = torch.einsum("nij,bj->nbi", R, x_bias)  # (N, batch, d+1)
+        else:
+            x_bias_n = x_bias.unsqueeze(0).expand(self.N, -1, -1)  # (N, batch, d+1)
+        x_norm = torch.norm(x_bias_n, dim=2, keepdim=True)  # (N, batch, 1)
+        return (x_bias_n, x_norm)  # Return prepared format
 
     def _logits_from_product_terms(self, product_terms):
         alpha = self.alpha if not self.pos else (self.alpha ** 2)
@@ -82,8 +102,8 @@ class QNNSwapOriginal(nn.Module):
 
         return torch.matmul(alpha, 2 * p_hat - 1) + self.beta
 
-    def forward_encoded(self, x_bias):
-        product_terms = self._fw_individual_from_xbias(x_bias)
+    def forward_encoded(self, x_prepared):
+        product_terms = self._fw_individual_from_xbias(x_prepared)
         return self._logits_from_product_terms(product_terms)
 
     def get_shots_per_term(self, p):
@@ -124,7 +144,7 @@ class QNNSwapOriginal(nn.Module):
         alpha = self.alpha if not self.pos else (self.alpha ** 2)
         p_i = (product_terms + 1) / 2
         #var_term = torch.sum((alpha[:, None] ** 2) * p_i * (1 - p_i)) / x.shape[0]  # mean over batch
-        var_factor = torch.sqrt(p_i * (1 - p_i))
+        var_factor = 1#torch.sqrt(p_i * (1 - p_i))
         sum_term = torch.sum(torch.abs(alpha[:, None]) * var_factor, dim=0)
         var_term = torch.mean(sum_term ** 2)  # mean over batch
         return self.lambda_loss * var_term / self.shots  # scale factor

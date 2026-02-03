@@ -14,7 +14,7 @@ class JointAnsatzModule(nn.Module):
     - applies swap-test using an ancilla qubit to compute overlap between x and w
     - measures ancilla qubit to get probability of being in |0> state
     """
-    def __init__(self, d, bias=True, ansatz='EfficientSU2', reps=1, noise=False, shots=8192, weight_init= None, trainable_weights=True, theta_init=None, trainable_theta=True, encoding='amplitude', **kwargs):
+    def __init__(self, d, bias=True, ansatz='EfficientSU2', reps=1, noise=False, shots=8192, weight_init=None, trainable_weights=True, theta_init=None, trainable_theta=True, encoding='amplitude', **kwargs):
         super().__init__()
         self.d = d
         self.bias = bias

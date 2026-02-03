@@ -5,6 +5,7 @@ import pandas as pd
 import time
 from sklearn.metrics import f1_score
 from models_ansatz.cache import clear_all_caches
+from models_noisy.cache import clear_all_noisy_caches
 
 def _get_model_device_dtype(model, fallback_device, fallback_dtype):
     try:
@@ -96,6 +97,10 @@ def train_model(
     def _clear_caches():
         try:
             clear_all_caches()
+        except Exception:
+            pass
+        try:
+            clear_all_noisy_caches()
         except Exception:
             pass
 
