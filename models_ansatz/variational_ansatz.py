@@ -26,7 +26,7 @@ class VariationalAnsatz(nn.Module):
         self.alpha = nn.Parameter(torch.randn(1, dtype=torch.float64))
         self.beta = nn.Parameter(torch.randn(1, dtype=torch.float64))
         # Interleaved encoding and ansatz layers
-        self.U_ansatzes = nn.ModuleList([self.get_ansatz(ansatz, theta_init=theta_init[i]) for i in range(reps)])
+        self.U_ansatzes = nn.ModuleList([self.get_ansatz(ansatz, theta_init=(theta_init[i] if theta_init is not None else None)) for i in range(reps)])
 
     def get_ansatz(self, ansatz, theta_init=None):
         if ansatz == 'EfficientSU2':

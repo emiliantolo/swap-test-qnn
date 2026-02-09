@@ -125,11 +125,19 @@ def train_model(
     if use_encoded:
         with torch.no_grad():
             t0 = time.perf_counter()
-            psi_train = _align_encoded_to_model(model.encode_x(X_train).detach(), model_device, model_dtype)
+            encoded_train = model.encode_x(X_train)
+            if isinstance(encoded_train, tuple):
+                psi_train = tuple(_align_encoded_to_model(e.detach(), model_device, model_dtype) if isinstance(e, torch.Tensor) else e for e in encoded_train)
+            else:
+                psi_train = _align_encoded_to_model(encoded_train.detach(), model_device, model_dtype)
             t_train_enc = time.perf_counter() - t0
 
             t0 = time.perf_counter()
-            psi_test = _align_encoded_to_model(model.encode_x(X_test).detach(), model_device, model_dtype)
+            encoded_test = model.encode_x(X_test)
+            if isinstance(encoded_test, tuple):
+                psi_test = tuple(_align_encoded_to_model(e.detach(), model_device, model_dtype) if isinstance(e, torch.Tensor) else e for e in encoded_test)
+            else:
+                psi_test = _align_encoded_to_model(encoded_test.detach(), model_device, model_dtype)
             t_test_enc = time.perf_counter() - t0
 
         if verbose and timer:
@@ -140,15 +148,25 @@ def train_model(
     for epoch in range(epochs):
         model.train()
 
-        indices = torch.randperm(X_train.size(0), device=X_train.device)
-        X_train_shuffled = X_train[indices]
-        y_train_shuffled = y_train[indices]
-        psi_train_shuffled = psi_train[indices] if use_encoded else None
+        if use_encoded:
+            # Full-batch cached inputs: shuffling has no effect on the epoch result.
+            X_train_shuffled = X_train
+            y_train_shuffled = y_train
+            psi_train_shuffled = psi_train
+        else:
+            indices = torch.randperm(X_train.size(0), device=X_train.device)
+            X_train_shuffled = X_train[indices]
+            y_train_shuffled = y_train[indices]
+            psi_train_shuffled = None
 
         for i in range(0, X_train_shuffled.size(0), batch_size):
             X_batch = X_train_shuffled[i : i + batch_size]
             y_batch = y_train_shuffled[i : i + batch_size]
-            psi_batch = psi_train_shuffled[i : i + batch_size] if use_encoded else None
+            
+            if use_encoded:
+                psi_batch = psi_train_shuffled
+            else:
+                psi_batch = None
 
             optimizer.zero_grad()
 
@@ -204,7 +222,11 @@ def test_model(model, X_test, y_test, verbose=False, psi_test=None):
     X_test, y_test, model_device, model_dtype = _align_xy_to_model(model, X_test, y_test)
     supports_encoded = _supports_encoded_inputs(model)
     if psi_test is not None:
-        psi_test = _align_encoded_to_model(psi_test, model_device, model_dtype)
+        if isinstance(psi_test, tuple):
+            # Align each tuple element
+            psi_test = tuple(_align_encoded_to_model(e, model_device, model_dtype) if isinstance(e, torch.Tensor) else e for e in psi_test)
+        else:
+            psi_test = _align_encoded_to_model(psi_test, model_device, model_dtype)
 
     model.eval()
     with torch.no_grad():
