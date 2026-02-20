@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import math
 from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, p0_ancilla
-from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes
+from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes, Vtheta, VthetaIQP
 from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
 from models_ansatz.cache import get_swap_test_unitary, get_zero_state
 
@@ -34,6 +34,23 @@ class JointAnsatzModule(nn.Module):
             if theta_init is None:
                 theta_init = torch.randn((self.n_qubits - 1) * (self.reps + 1), dtype=torch.float64)
             self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits - 1, self.reps, theta_init=theta_init, trainable_theta=trainable_theta)
+        elif ansatz == 'Vtheta':
+            if theta_init is None:
+                theta_init = torch.randn((self.n_qubits - 1) // 2, dtype=torch.float64)
+            self.U_ansatz = Vtheta(self.n_qubits - 1, theta_init=theta_init, trainable_theta=trainable_theta)
+        elif ansatz == 'VthetaIQP':
+            if theta_init is None:
+                # Calculate VthetaIQP parameter count
+                n = self.n_qubits - 1
+                half = (n - 1) // 2
+                n_xy = half
+                n_z = n
+                n_zz_a = max(0, half - 1)
+                n_zz_b = max(0, n - half - 1)
+                n_zz_cross = min(half, n - half - 1) if n - half - 1 > 0 else 0
+                n_params = n_xy + n_z + n_zz_a + n_zz_b + n_zz_cross
+                theta_init = torch.randn(n_params, dtype=torch.float64)
+            self.U_ansatz = VthetaIQP(self.n_qubits - 1, theta_init=theta_init, trainable_theta=trainable_theta)
         else:
             raise ValueError("Unknown ansatz type.")
 

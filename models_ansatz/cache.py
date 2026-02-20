@@ -8,6 +8,7 @@ _H_KRON_CACHE = {}
 _CNOT_CACHE = {}
 
 _FULL_ENTANGLER_CACHE = {}
+_VTHETA_CNOT_CACHE = {}
 
 _PARITY_SIGNS_CACHE = {}
 
@@ -73,8 +74,30 @@ def get_full_entanglement(n_qubits, device=None):
         _FULL_ENTANGLER_CACHE[key] = U
     return U
 
+def get_VTHETA_cnot_structure(n_qubits, device=None):
+    dev_key = _device_key(device)
+    key = (int(n_qubits), dev_key)
+    cached = _VTHETA_CNOT_CACHE.get(key)
+    if cached is None:
+        dev = torch.device(device) if isinstance(device, str) else device
+        n = int(n_qubits)
+        half = (n - 1) // 2
+        cnot_pairs = []
+        for i in range(half):
+            j = i + half
+            cnot_pairs.append((i, j))
+        dim = 2 ** n
+        cnot_unitaries = []
+        for control, target in cnot_pairs:
+            U = cnot_unitary(control, target, n, device=dev)
+            cnot_unitaries.append(U)
+        cached = (cnot_pairs, cnot_unitaries)
+        _VTHETA_CNOT_CACHE[key] = cached
+    return cached
+
 def clear_ansatz_caches():
     _FULL_ENTANGLER_CACHE.clear()
+    _VTHETA_CNOT_CACHE.clear()
 
 def get_parity_signs(n_qubits, device=None, dtype=torch.float64):
     # Returns a vector s of length 2**n_qubits with s[i] = +1 for even parity popcount(i), -1 for odd.

@@ -77,6 +77,32 @@ def cnot_unitary(control, target, n_qubits, device=None):
     U[j, idx] = 1.0
     return U
 
+def cry_unitary(theta, control, target, n_qubits, device=None):
+    if device is None and torch.is_tensor(theta):
+        device = theta.device
+    dim = 2 ** n_qubits
+    t = torch.as_tensor(theta, dtype=torch.float64, device=device)
+    cos_val = torch.cos(t / 2.0)
+    sin_val = torch.sin(t / 2.0)
+    U = torch.zeros((dim, dim), dtype=torch.cdouble, device=device)
+    for i in range(dim):
+        c_bit = (i >> control) & 1
+        t_bit = (i >> target) & 1
+        if c_bit == 0:
+            U[i, i] = 1.0
+        else:
+            if t_bit == 0:
+                j_same = i
+                j_flip = i ^ (1 << target)
+                U[j_same, i] = cos_val
+                U[j_flip, i] = sin_val
+            else:
+                j_same = i
+                j_flip = i ^ (1 << target)
+                U[j_flip, i] = -sin_val
+                U[j_same, i] = cos_val
+    return U
+
 def hadamard_unitary(target, n_qubits, device=None):
     return kron_mat([H(device=device) if q == target else I(device=device) for q in range(n_qubits)])
 
