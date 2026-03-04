@@ -6,6 +6,7 @@ from models_noisy.qnn_overlap_z import QNNDirectOverlapZ as QNNDirectOverlapZNoi
 from models_noisy.qnn_overlap_zz import QNNDirectOverlapZZ as QNNDirectOverlapZZNoisy
 from models_noisy.qnn_swap_original_separate import QNNSwapOriginalSeparate as QNNSwapOriginalSeparateNoisy
 from models_ansatz.joint_ansatz import JointAnsatzNN
+from models_ansatz.joint_ansatz_parity import JointAnsatzk_Parity
 from models_ansatz.variational_ansatz import VariationalAnsatz
 
 def get_model(model_name, **cl_args):

@@ -2,57 +2,38 @@ import torch
 from torch import nn
 import math
 from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, p0_ancilla
-from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes, Vtheta, VthetaIQP
 from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
 from models_ansatz.cache import get_swap_test_unitary, get_zero_state
+from models_ansatz.ansatz_factory import build_ansatz_list, build_ansatz_modules
+
+
 
 class JointAnsatzModule(nn.Module):
     """
     Module that implements:
     - amplitude encoding of input data vector x and weight vector w into separate registers
-    - applies ansatz unitary to the joint register (x and w)
+    - applies one or more ansatz unitaries to the joint register (x and w)
     - applies swap-test using an ancilla qubit to compute overlap between x and w
     - measures ancilla qubit to get probability of being in |0> state
     """
-    def __init__(self, d, bias=True, ansatz='EfficientSU2', reps=1, noise=False, shots=8192, weight_init=None, trainable_weights=True, theta_init=None, trainable_theta=True, encoding='amplitude', **kwargs):
+    def __init__(self, d, bias=True, ansatz='EfficientSU2', ansatz_list=None, reps=1,
+                 noise=False, shots=8192, weight_init=None, trainable_weights=True,
+                 theta_init=None, trainable_theta=True, encoding='amplitude', **kwargs):
         super().__init__()
         self.d = d
         self.bias = bias
         self.n_qubits = 1 + 2 * (math.ceil(math.log2(d + 1 if bias else d)) if encoding == 'amplitude' else (d + 1 if bias else d))
-        self.reps = reps
         self.noise = noise
         self.shots = shots
         self.encoding = encoding
         if weight_init is None:
             weight_init = torch.randn(d + 1 if bias else d, dtype=torch.float64)
         self.weight = nn.Parameter(weight_init, requires_grad=trainable_weights)
-        if ansatz == 'EfficientSU2':
-            if theta_init is None:
-                theta_init = torch.randn(2 * (self.n_qubits - 1) * (self.reps + 1), dtype=torch.float64)
-            self.U_ansatz = PyTorchEfficientSU2(self.n_qubits - 1, self.reps, theta_init=theta_init, trainable_theta=trainable_theta)
-        elif ansatz == 'RealAmplitudes':
-            if theta_init is None:
-                theta_init = torch.randn((self.n_qubits - 1) * (self.reps + 1), dtype=torch.float64)
-            self.U_ansatz = PyTorchRealAmplitudes(self.n_qubits - 1, self.reps, theta_init=theta_init, trainable_theta=trainable_theta)
-        elif ansatz == 'Vtheta':
-            if theta_init is None:
-                theta_init = torch.randn((self.n_qubits - 1) // 2, dtype=torch.float64)
-            self.U_ansatz = Vtheta(self.n_qubits - 1, theta_init=theta_init, trainable_theta=trainable_theta)
-        elif ansatz == 'VthetaIQP':
-            if theta_init is None:
-                # Calculate VthetaIQP parameter count
-                n = self.n_qubits - 1
-                half = (n - 1) // 2
-                n_xy = half
-                n_z = n
-                n_zz_a = max(0, half - 1)
-                n_zz_b = max(0, n - half - 1)
-                n_zz_cross = min(half, n - half - 1) if n - half - 1 > 0 else 0
-                n_params = n_xy + n_z + n_zz_a + n_zz_b + n_zz_cross
-                theta_init = torch.randn(n_params, dtype=torch.float64)
-            self.U_ansatz = VthetaIQP(self.n_qubits - 1, theta_init=theta_init, trainable_theta=trainable_theta)
-        else:
-            raise ValueError("Unknown ansatz type.")
+        
+        # Build ansatz list
+        n_ansatz_qubits = self.n_qubits - 1  # exclude ancilla
+        specs = build_ansatz_list(ansatz=ansatz, ansatz_list=ansatz_list, reps=reps, **kwargs)
+        self.U_ansatzes = build_ansatz_modules(specs, n_ansatz_qubits, theta_init=theta_init, trainable_theta=trainable_theta)
 
     def get_data_vector(self, data, encoding='amplitude'):
         if data.dim() == 1:
@@ -84,14 +65,10 @@ class JointAnsatzModule(nn.Module):
         psi_w = self.get_data_vector(self.weight, encoding=self.encoding)
         psi_w = psi_w.repeat(batch_size, 1)
         psi_in = kron_vec([psi_x, psi_w])
-        psi_out = self.U_ansatz(psi_in)
-        # Explicit: SWAP-test via ancilla qubit
-        # ancilla = torch.zeros((batch_size, 2), dtype=torch.cdouble, device=device)
-        # ancilla[:, 0] = 1.0
-        # psi_in_swap = kron_vec([ancilla, psi_out])
-        # U_swaptest = get_swap_test_unitary(self.n_qubits, device=device)
-        # psi_final = torch.matmul(psi_in_swap, U_swaptest.T)
-        # p0 = p0_ancilla(psi_final)
+        # Apply ansatz chain
+        psi_out = psi_in
+        for u in self.U_ansatzes:
+            psi_out = u(psi_out)
         # Analytic: p0 = (1 + <psi|SWAP|psi>) / 2
         psi_mat = psi_out.view(batch_size, dim_reg, dim_reg)
         psi_swapped = psi_mat.transpose(1, 2).reshape(batch_size, -1)
@@ -159,13 +136,17 @@ class JointAnsatzNN(nn.Module):
     Neural network using JointAnsatzModule as building block.
     TODO: vectorize over modules instead of looping.
     """
-    def __init__(self, N, shots=8192, lambda_loss=1e-6, **kwargs):
+    def __init__(self, N, shots=8192, lambda_loss=1e-6, output='swap', **kwargs):
         super().__init__()
         self.N = N
         self.lambda_loss = lambda_loss
         self.alpha = nn.Parameter(torch.randn(N, dtype=torch.float64))
         self.beta = nn.Parameter(torch.randn(1, dtype=torch.float64))
-        self.joint_ansatz = nn.ModuleList([JointAnsatzk(shots=shots//N, **kwargs) for i in range(N)])
+        if output == 'parity':
+            from models_ansatz.joint_ansatz_parity import JointAnsatzk_Parity
+            self.joint_ansatz = nn.ModuleList([JointAnsatzk_Parity(shots=shots//N, **kwargs) for i in range(N)])
+        else:
+            self.joint_ansatz = nn.ModuleList([JointAnsatzk(shots=shots//N, **kwargs) for i in range(N)])
 
     def forward(self, x):
         return self.forward_encoded(self.encode_x(x))
