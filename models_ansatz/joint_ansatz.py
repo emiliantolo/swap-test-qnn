@@ -3,7 +3,7 @@ from torch import nn
 import math
 from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, p0_ancilla
 from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
-from models_ansatz.cache import get_swap_test_unitary, get_zero_state
+from models_ansatz.cache import get_zero_state
 from models_ansatz.ansatz_factory import build_ansatz_list, build_ansatz_modules
 
 

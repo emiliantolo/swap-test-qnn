@@ -1,7 +1,7 @@
 import math
 import torch
 import torch.nn as nn
-from models_ansatz.utils import kron_mat, RY, RZ, cry_unitary, I
+from models_ansatz.utils import kron_mat, RY, RZ, cry_unitary, I, apply_cnot, apply_cry
 from models_ansatz.cache import get_full_entanglement, get_VTHETA_cnot_structure
 
 class PyTorchEfficientSU2(nn.Module):
@@ -243,9 +243,13 @@ class VthetaXY(nn.Module):
     def forward(self, state):
         if not self.theta.requires_grad:
             U = self.unitary
-        else:
-            U = self.get_unitary()
-        return torch.matmul(state, U.T)
+            return torch.matmul(state, U.T)
+        cnot_pairs, _ = self._cnot_gates()
+        for idx, (control, target) in enumerate(cnot_pairs):
+            state = apply_cnot(state, control, target, self.n_qubits)
+            state = apply_cry(state, 2.0 * self.theta[idx], target, control, self.n_qubits)
+            state = apply_cnot(state, control, target, self.n_qubits)
+        return state
 
     def get_expectation(self, state, O_torch):
         psi = self.forward(state)
@@ -332,20 +336,22 @@ class VthetaZ(nn.Module):
         total_phase = total_phase - 0.5 * (z_eigenvalues * theta_z.unsqueeze(0)).sum(dim=1)
 
         # ZZ within A
-        for i in range(self.n_zz_a):
-            j = i + 1
-            total_phase = total_phase - 0.5 * theta_zz_a[i] * z_eigenvalues[:, i] * z_eigenvalues[:, j]
+        if self.n_zz_a > 0:
+            pairs_a = torch.stack([torch.arange(self.n_zz_a, device=device), torch.arange(1, self.n_zz_a + 1, device=device)], dim=1)
+            zz_products_a = z_eigenvalues[:, pairs_a[:, 0]] * z_eigenvalues[:, pairs_a[:, 1]]  # (dim, n_zz_a)
+            total_phase = total_phase - 0.5 * zz_products_a @ theta_zz_a
         # ZZ within B
-        for i in range(self.n_zz_b):
-            q1 = half + i
-            q2 = half + i + 1
-            total_phase = total_phase - 0.5 * theta_zz_b[i] * z_eigenvalues[:, q1] * z_eigenvalues[:, q2]
+        if self.n_zz_b > 0:
+            pairs_b = torch.stack([torch.arange(half, half + self.n_zz_b, device=device),
+                                   torch.arange(half + 1, half + 1 + self.n_zz_b, device=device)], dim=1)
+            zz_products_b = z_eigenvalues[:, pairs_b[:, 0]] * z_eigenvalues[:, pairs_b[:, 1]]
+            total_phase = total_phase - 0.5 * zz_products_b @ theta_zz_b
         # ZZ cross
-        for i in range(self.n_zz_cross):
-            q1 = i
-            q2 = half + i + 1
-            if q2 < n:
-                total_phase = total_phase - 0.5 * theta_zz_cross[i] * z_eigenvalues[:, q1] * z_eigenvalues[:, q2]
+        if self.n_zz_cross > 0:
+            pairs_cross = torch.stack([torch.arange(self.n_zz_cross, device=device),
+                                       torch.arange(half + 1, half + 1 + self.n_zz_cross, device=device)], dim=1)
+            zz_products_cross = z_eigenvalues[:, pairs_cross[:, 0]] * z_eigenvalues[:, pairs_cross[:, 1]]
+            total_phase = total_phase - 0.5 * zz_products_cross @ theta_zz_cross
 
         return torch.exp(1j * total_phase.to(torch.float64)).to(torch.cdouble)
 

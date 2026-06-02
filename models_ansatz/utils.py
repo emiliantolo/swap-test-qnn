@@ -82,26 +82,151 @@ def cry_unitary(theta, control, target, n_qubits, device=None):
         device = theta.device
     dim = 2 ** n_qubits
     t = torch.as_tensor(theta, dtype=torch.float64, device=device)
-    cos_val = torch.cos(t / 2.0)
-    sin_val = torch.sin(t / 2.0)
+    cos_val = torch.complex(torch.cos(t / 2.0), torch.zeros_like(t))
+    sin_val = torch.complex(torch.sin(t / 2.0), torch.zeros_like(t))
+
+    idx = torch.arange(dim, dtype=torch.long, device=device)
+    control_bits = (idx >> control) & 1
+    target_bits = (idx >> target) & 1
+    flipped = idx ^ (1 << target)
+
+    ctrl_off = control_bits == 0
+    ctrl_on_t0 = (control_bits == 1) & (target_bits == 0)
+    ctrl_on_t1 = (control_bits == 1) & (target_bits == 1)
+
     U = torch.zeros((dim, dim), dtype=torch.cdouble, device=device)
-    for i in range(dim):
-        c_bit = (i >> control) & 1
-        t_bit = (i >> target) & 1
-        if c_bit == 0:
-            U[i, i] = 1.0
-        else:
-            if t_bit == 0:
-                j_same = i
-                j_flip = i ^ (1 << target)
-                U[j_same, i] = cos_val
-                U[j_flip, i] = sin_val
-            else:
-                j_same = i
-                j_flip = i ^ (1 << target)
-                U[j_flip, i] = -sin_val
-                U[j_same, i] = cos_val
+
+    U[ctrl_off, idx[ctrl_off]] = 1.0
+
+    U[ctrl_on_t0, idx[ctrl_on_t0]] = cos_val
+    U[flipped[ctrl_on_t0], idx[ctrl_on_t0]] = sin_val
+
+    U[ctrl_on_t1, idx[ctrl_on_t1]] = cos_val
+    U[flipped[ctrl_on_t1], idx[ctrl_on_t1]] = -sin_val
+
     return U
+
+def apply_single_qubit_gate(state, gate, qubit, n_qubits):
+    """Apply a 2x2 gate to qubit of state vector(s). O(dim) per call.
+
+    Args:
+        state: (..., dim) complex state vector(s)
+        gate: (2, 2) complex gate matrix
+        qubit: qubit index (0 = least significant bit)
+        n_qubits: total number of qubits
+    Returns:
+        state with gate applied to the specified qubit
+    """
+    dim = 2 ** n_qubits
+    bit = 1 << qubit
+    idx = torch.arange(dim, device=state.device, dtype=torch.long)
+    i0 = idx[(idx & bit) == 0]
+    i1 = i0 | bit
+    s0 = state[..., i0]
+    s1 = state[..., i1]
+    out = torch.empty_like(state)
+    out[..., i0] = gate[0, 0] * s0 + gate[0, 1] * s1
+    out[..., i1] = gate[1, 0] * s0 + gate[1, 1] * s1
+    return out
+
+
+def precompute_qubit_indices(n_qubits, device=None):
+    """Precompute i0, i1 index pairs for each qubit. Called once, reused across forwards."""
+    dim = 2 ** n_qubits
+    idx = torch.arange(dim, device=device, dtype=torch.long)
+    pairs = []
+    for q in range(n_qubits):
+        bit = 1 << q
+        i0 = idx[(idx & bit) == 0]
+        i1 = i0 | bit
+        pairs.append((i0, i1))
+    return pairs
+
+
+def apply_rotation_layer(state, thetas_ry, thetas_rz, qubit_indices):
+    """Apply RZ(theta) @ RY(phi) on each qubit to state vector(s). Optimized batch version.
+
+    Args:
+        state: (..., dim) complex state vector(s)
+        thetas_ry: (n,) RY angles per qubit
+        thetas_rz: (n,) RZ angles per qubit
+        qubit_indices: list of (i0, i1) from precompute_qubit_indices
+    """
+    n = len(qubit_indices)
+    for q in range(n):
+        gate = RZ(thetas_rz[q]) @ RY(thetas_ry[q])
+        i0, i1 = qubit_indices[q]
+        s0 = state[..., i0]
+        s1 = state[..., i1]
+        out = torch.empty_like(state)
+        out[..., i0] = gate[0, 0] * s0 + gate[0, 1] * s1
+        out[..., i1] = gate[1, 0] * s0 + gate[1, 1] * s1
+        state = out
+    return state
+
+
+def apply_rotation_layer_ry(state, thetas_ry, qubit_indices):
+    """Apply RY(theta) on each qubit to state vector(s). Optimized batch version."""
+    n = len(qubit_indices)
+    for q in range(n):
+        gate = RY(thetas_ry[q])
+        i0, i1 = qubit_indices[q]
+        s0 = state[..., i0]
+        s1 = state[..., i1]
+        out = torch.empty_like(state)
+        out[..., i0] = gate[0, 0] * s0 + gate[0, 1] * s1
+        out[..., i1] = gate[1, 0] * s0 + gate[1, 1] * s1
+        state = out
+    return state
+
+
+def apply_cnot(state, control, target, n_qubits):
+    """Apply CNOT gate directly to state vector. O(dim).
+
+    When control qubit is |1>, flips target qubit.
+    """
+    dim = 2 ** n_qubits
+    idx = torch.arange(dim, device=state.device, dtype=torch.long)
+    ctrl_bits = (idx >> control) & 1
+    flipped = idx ^ (1 << target)
+    mask = ctrl_bits == 1
+    swap_i, swap_j = idx[mask], flipped[mask]
+    out = state.clone()
+    out[..., swap_i] = state[..., swap_j]
+    out[..., swap_j] = state[..., swap_i]
+    return out
+
+
+def apply_cry(state, theta, control, target, n_qubits):
+    """Apply controlled-RY gate directly to state vector. O(dim).
+
+    RY(theta) = [[cos(t/2), -sin(t/2)], [sin(t/2), cos(t/2)]]
+    Only applied when control qubit is |1>.
+    """
+    dim = 2 ** n_qubits
+    t = torch.as_tensor(theta, dtype=torch.float64, device=state.device)
+    cos_val = torch.complex(torch.cos(t / 2.0), torch.zeros_like(t))
+    sin_val = torch.complex(torch.sin(t / 2.0), torch.zeros_like(t))
+
+    idx = torch.arange(dim, device=state.device, dtype=torch.long)
+    ctrl_bits = (idx >> control) & 1
+    tgt_bits = (idx >> target) & 1
+    flipped = idx ^ (1 << target)
+
+    # Pairs where control=1: mix (i, i^(1<<target)) via RY
+    mask = ctrl_bits == 1
+    # For RY, we pair states that differ in target bit
+    # i0 has target_bit=0, i1 has target_bit=1
+    i0 = idx[mask & (tgt_bits == 0)]
+    i1 = i0 | (1 << target)
+
+    s0 = state[..., i0]
+    s1 = state[..., i1]
+    out = state.clone()
+    out[..., i0] = cos_val * s0 + (-sin_val) * s1
+    out[..., i1] = sin_val * s0 + cos_val * s1
+    return out
+
 
 def hadamard_unitary(target, n_qubits, device=None):
     return kron_mat([H(device=device) if q == target else I(device=device) for q in range(n_qubits)])
