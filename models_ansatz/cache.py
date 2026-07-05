@@ -81,7 +81,7 @@ def get_VTHETA_cnot_structure(n_qubits, device=None):
     if cached is None:
         dev = torch.device(device) if isinstance(device, str) else device
         n = int(n_qubits)
-        half = (n - 1) // 2
+        half = n // 2
         cnot_pairs = []
         for i in range(half):
             j = i + half

@@ -183,7 +183,7 @@ class VthetaXY(nn.Module):
     def __init__(self, n_qubits, theta_init=None, trainable_theta=True):
         super().__init__()
         self.n_qubits = n_qubits
-        self.half = (n_qubits - 1) // 2
+        self.half = n_qubits // 2
         self.P = self.half
 
         if theta_init is None or isinstance(theta_init, str):
@@ -270,13 +270,13 @@ class VthetaZ(nn.Module):
     def __init__(self, n_qubits, theta_init=None, trainable_theta=True):
         super().__init__()
         self.n_qubits = n_qubits
-        self.half = (n_qubits - 1) // 2
+        self.half = n_qubits // 2
 
         # Parameter counts
         self.n_z = n_qubits
         self.n_zz_a = max(0, self.half - 1)
         self.n_zz_b = max(0, n_qubits - self.half - 1)
-        self.n_zz_cross = min(self.half, n_qubits - self.half - 1) if n_qubits - self.half - 1 > 0 else 0
+        self.n_zz_cross = min(self.half, n_qubits - self.half)
         self.P = self.n_z + self.n_zz_a + self.n_zz_b + self.n_zz_cross
 
         if theta_init is None or isinstance(theta_init, str):
@@ -349,7 +349,7 @@ class VthetaZ(nn.Module):
         # ZZ cross
         if self.n_zz_cross > 0:
             pairs_cross = torch.stack([torch.arange(self.n_zz_cross, device=device),
-                                       torch.arange(half + 1, half + 1 + self.n_zz_cross, device=device)], dim=1)
+                                       torch.arange(half, half + self.n_zz_cross, device=device)], dim=1)
             zz_products_cross = z_eigenvalues[:, pairs_cross[:, 0]] * z_eigenvalues[:, pairs_cross[:, 1]]
             total_phase = total_phase - 0.5 * zz_products_cross @ theta_zz_cross
 
