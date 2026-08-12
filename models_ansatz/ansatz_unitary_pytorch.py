@@ -1,7 +1,7 @@
 import math
 import torch
 import torch.nn as nn
-from models_ansatz.utils import kron_mat, RY, RZ, cry_unitary, I, apply_cnot, apply_cry
+from models_ansatz.utils import kron_mat, RY, RZ, cnot_unitary, cry_unitary, I, apply_cnot, apply_cry
 from models_ansatz.cache import get_full_entanglement, get_VTHETA_cnot_structure
 
 class PyTorchEfficientSU2(nn.Module):
@@ -267,15 +267,16 @@ class VthetaZ(nn.Module):
                   'zero' → identity diagonal layer
     """
 
-    def __init__(self, n_qubits, theta_init=None, trainable_theta=True):
+    def __init__(self, n_qubits, theta_init=None, trainable_theta=True, include_within=True):
         super().__init__()
         self.n_qubits = n_qubits
         self.half = n_qubits // 2
+        self.include_within = include_within
 
         # Parameter counts
         self.n_z = n_qubits
-        self.n_zz_a = max(0, self.half - 1)
-        self.n_zz_b = max(0, n_qubits - self.half - 1)
+        self.n_zz_a = max(0, self.half - 1) if include_within else 0
+        self.n_zz_b = max(0, n_qubits - self.half - 1) if include_within else 0
         self.n_zz_cross = min(self.half, n_qubits - self.half)
         self.P = self.n_z + self.n_zz_a + self.n_zz_b + self.n_zz_cross
 
@@ -419,3 +420,102 @@ class VthetaIQP(nn.Module):
     def get_expectation(self, state, O_torch):
         psi = self.forward(state)
         return torch.real(torch.vdot(psi, O_torch @ psi))
+
+
+class IntraRegZZ(nn.Module):
+    def __init__(self, reg_dim, theta_init=None, trainable_theta=True, topology='all2all', include_single_z=False):
+        super().__init__()
+        self.reg_dim = reg_dim
+        self.topology = topology
+        self.include_single_z = include_single_z
+        self._build_pairs()
+        self.P = len(self._pairs) + (reg_dim if include_single_z else 0)
+        if theta_init is None or isinstance(theta_init, str):
+            theta_init = torch.randn(self.P, dtype=torch.float64) if theta_init != 'zero' else torch.zeros(self.P, dtype=torch.float64)
+        else:
+            theta_init = torch.as_tensor(theta_init).clone().detach().to(dtype=torch.float64)
+        self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
+
+    def _build_pairs(self):
+        pairs = []
+        if self.topology == 'all2all':
+            for i in range(self.reg_dim):
+                for j in range(i + 1, self.reg_dim):
+                    pairs.append((i, j))
+        elif self.topology == 'linear':
+            for i in range(self.reg_dim - 1):
+                pairs.append((i, i + 1))
+        elif self.topology == 'ring':
+            for i in range(self.reg_dim):
+                pairs.append((i, (i + 1) % self.reg_dim))
+        else:
+            raise ValueError(f"Unknown topology: {self.topology}")
+        self._pairs = pairs
+
+    def _compute_diagonal_phases(self):
+        device = self.theta.device
+        dim = 2 ** self.reg_dim
+        indices = torch.arange(dim, device=device, dtype=torch.int64)
+        bits = ((indices.unsqueeze(1) >> torch.arange(self.reg_dim, device=device, dtype=torch.int64)) & 1).to(torch.float64)
+        z_eigenvalues = 1.0 - 2.0 * bits
+        total_phase = torch.zeros(dim, dtype=torch.float64, device=device)
+        if self.include_single_z:
+            theta_z = self.theta[:self.reg_dim]
+            total_phase = total_phase - 0.5 * (z_eigenvalues * theta_z.unsqueeze(0)).sum(dim=1)
+        offset = self.reg_dim if self.include_single_z else 0
+        for idx, (i, j) in enumerate(self._pairs):
+            zz_prod = z_eigenvalues[:, i] * z_eigenvalues[:, j]
+            total_phase = total_phase - 0.5 * zz_prod * self.theta[idx + offset]
+        return torch.exp(1j * total_phase).to(torch.cdouble)
+
+    def forward(self, state):
+        phases = self._compute_diagonal_phases()
+        if state.dim() == 1:
+            return phases * state
+        return phases.unsqueeze(0) * state
+
+
+class IntraRegXY(nn.Module):
+    def __init__(self, reg_dim, theta_init=None, trainable_theta=True, topology='all2all'):
+        super().__init__()
+        self.reg_dim = reg_dim
+        self.topology = topology
+        self._build_pairs()
+        self.P = len(self._pairs)
+        if theta_init is None or isinstance(theta_init, str):
+            theta_init = torch.randn(self.P, dtype=torch.float64) if theta_init != 'zero' else torch.zeros(self.P, dtype=torch.float64)
+        else:
+            theta_init = torch.as_tensor(theta_init).clone().detach().to(dtype=torch.float64)
+        self.theta = nn.Parameter(theta_init, requires_grad=trainable_theta)
+
+    def _build_pairs(self):
+        pairs = []
+        if self.topology == 'all2all':
+            for i in range(self.reg_dim):
+                for j in range(i + 1, self.reg_dim):
+                    pairs.append((i, j))
+        elif self.topology == 'linear':
+            for i in range(self.reg_dim - 1):
+                pairs.append((i, i + 1))
+        elif self.topology == 'ring':
+            for i in range(self.reg_dim):
+                pairs.append((i, (i + 1) % self.reg_dim))
+        else:
+            raise ValueError(f"Unknown topology: {self.topology}")
+        self._pairs = pairs
+
+    def get_unitary(self):
+        device = self.theta.device
+        dim = 2 ** self.reg_dim
+        U = torch.eye(dim, dtype=torch.cdouble, device=device)
+        for idx, (c, t) in enumerate(self._pairs):
+            U_cnot = cnot_unitary(c, t, self.reg_dim, device=device)
+            U_cry = cry_unitary(2.0 * self.theta[idx], t, c, self.reg_dim, device=device)
+            U = U_cnot @ U_cry @ U_cnot @ U
+        return U
+
+    def forward(self, state):
+        U = self.get_unitary()
+        if state.dim() == 1:
+            return U.T.conj() @ state
+        return torch.matmul(state, U.T.conj())

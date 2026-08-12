@@ -4,7 +4,7 @@ import math
 from models_ansatz.utils import amplitude_encoding_register, phase_encoding_register, kron_vec, p0_ancilla
 from models_ansatz.encoding_unitary_pytorch import ZFeatureMap_unitary, ZZFeatureMap_unitary
 from models_ansatz.cache import get_zero_state
-from models_ansatz.ansatz_factory import build_ansatz_list, build_ansatz_modules
+from models_ansatz.ansatz_factory import build_ansatz_list, build_ansatz_modules, make_ansatz
 
 
 
@@ -18,14 +18,19 @@ class JointAnsatzModule(nn.Module):
     """
     def __init__(self, d, bias=True, ansatz='EfficientSU2', ansatz_list=None, reps=1,
                  noise=False, shots=8192, weight_init=None, trainable_weights=True,
-                 theta_init=None, trainable_theta=True, encoding='amplitude', **kwargs):
+                 theta_init=None, trainable_theta=True, encoding='amplitude',
+                 intra_xy=False, **kwargs):
         super().__init__()
         self.d = d
         self.bias = bias
-        self.n_qubits = 1 + 2 * (math.ceil(math.log2(d + 1 if bias else d)) if encoding == 'amplitude' else (d + 1 if bias else d))
+        reg_dim_raw = math.ceil(math.log2(d + 1 if bias else d)) if encoding == 'amplitude' else (d + 1 if bias else d)
+        self.n_qubits = 1 + 2 * reg_dim_raw
+        self.reg_dim = reg_dim_raw
         self.noise = noise
         self.shots = shots
         self.encoding = encoding
+        self.intra_xy = intra_xy
+        self.intra_zz_xy = kwargs.get('intra_zz_xy', False)
         if weight_init is None:
             weight_init = torch.randn(d + 1 if bias else d, dtype=torch.float64)
         self.weight = nn.Parameter(weight_init, requires_grad=trainable_weights)
@@ -33,7 +38,26 @@ class JointAnsatzModule(nn.Module):
         # Build ansatz list
         n_ansatz_qubits = self.n_qubits - 1  # exclude ancilla
         specs = build_ansatz_list(ansatz=ansatz, ansatz_list=ansatz_list, reps=reps, **kwargs)
-        self.U_ansatzes = build_ansatz_modules(specs, n_ansatz_qubits, theta_init=theta_init, trainable_theta=trainable_theta)
+        if self.intra_zz_xy and self.reg_dim > 1:
+            topology = kwargs.get('intra_topology', 'ring')
+            specs = [
+                {'type': 'IntraRegZZ', 'topology': topology, 'include_single_z': True, 'trainable_theta': True},
+                {'type': 'IntraRegXY', 'topology': topology, 'trainable_theta': True},
+            ] + specs
+        intra_specs = [s for s in specs if s['type'].startswith('Intra')]
+        inter_specs = [s for s in specs if not s['type'].startswith('Intra')]
+        self.U_ansatzes = build_ansatz_modules(inter_specs, n_ansatz_qubits, theta_init=theta_init, trainable_theta=trainable_theta)
+        if intra_specs:
+            self.U_intra = nn.ModuleList([
+                make_ansatz(s, self.reg_dim, theta_init=theta_init, trainable_theta=trainable_theta)
+                for s in intra_specs
+            ])
+        else:
+            self.U_intra = nn.ModuleList()
+        if intra_xy and self.reg_dim > 1:
+            spec_xy = {'type': 'VthetaXY', 'trainable_theta': True}
+            self.intra_xy_x = make_ansatz(spec_xy, self.reg_dim, theta_init=theta_init, trainable_theta=trainable_theta)
+            self.intra_xy_w = make_ansatz(spec_xy, self.reg_dim, theta_init=theta_init, trainable_theta=trainable_theta)
 
     def get_data_vector(self, data, encoding='amplitude'):
         if data.dim() == 1:
@@ -64,11 +88,21 @@ class JointAnsatzModule(nn.Module):
         device = psi_x.device
         psi_w = self.get_data_vector(self.weight, encoding=self.encoding)
         psi_w = psi_w.repeat(batch_size, 1)
+        # Intra-register ZZ + XY on each register before kron (Part 1)
+        for u in self.U_intra:
+            psi_x = u(psi_x)
+            psi_w = u(psi_w)
         psi_in = kron_vec([psi_x, psi_w])
         # Apply ansatz chain
         psi_out = psi_in
         for u in self.U_ansatzes:
             psi_out = u(psi_out)
+        # intra_xy after ansatz layers (Z→XY ordering)
+        if self.intra_xy and self.reg_dim > 1:
+            U_x = self.intra_xy_x.get_unitary()
+            U_w = self.intra_xy_w.get_unitary()
+            U_intra = torch.kron(U_w, U_x)
+            psi_out = torch.matmul(psi_out, U_intra.T)
         # Analytic: p0 = (1 + <psi|SWAP|psi>) / 2
         psi_mat = psi_out.view(batch_size, dim_reg, dim_reg)
         psi_swapped = psi_mat.transpose(1, 2).reshape(batch_size, -1)

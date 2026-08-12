@@ -24,7 +24,7 @@ def get_model(model_name, **cl_args):
         model = QNNDirectOverlapZZNoisy(**cl_args)
     elif model_name == 'qnn_swap_original_separate':
         model = QNNSwapOriginalSeparateNoisy(**cl_args)
-    elif model_name == 'joint_ansatz_nn':
+    elif model_name.startswith('joint_ansatz_nn'):
         model = JointAnsatzNN(**cl_args)
     elif model_name == 'variational_ansatz':
         model = VariationalAnsatz(**cl_args)

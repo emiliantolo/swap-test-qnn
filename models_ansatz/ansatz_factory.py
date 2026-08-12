@@ -1,5 +1,5 @@
 from torch import nn
-from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes, VthetaXY, VthetaZ, VthetaIQP
+from models_ansatz.ansatz_unitary_pytorch import PyTorchEfficientSU2, PyTorchRealAmplitudes, VthetaXY, VthetaZ, VthetaIQP, IntraRegZZ, IntraRegXY
 
 
 def make_ansatz(spec, n_qubits, theta_init=None, trainable_theta=True):
@@ -29,7 +29,30 @@ def make_ansatz(spec, n_qubits, theta_init=None, trainable_theta=True):
         return VthetaXY(n_qubits, theta_init=init, trainable_theta=trainable)
     elif atype == 'VthetaZ':
         init = spec.get('theta_init', theta_init)
-        return VthetaZ(n_qubits, theta_init=init, trainable_theta=trainable)
+        within = spec.get('within', True)
+        return VthetaZ(n_qubits, theta_init=init, trainable_theta=trainable, include_within=within)
+    elif atype == 'IntraRingZZ':
+        return IntraRegZZ(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology='ring', include_single_z=True)
+    elif atype == 'IntraRingXY':
+        return IntraRegXY(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology='ring')
+    elif atype == 'IntraZ':
+        topo = spec.get('topology', 'ring')
+        single = spec.get('include_single_z', True)
+        return IntraRegZZ(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology=topo, include_single_z=single)
+    elif atype == 'IntraXY':
+        topo = spec.get('topology', 'ring')
+        return IntraRegXY(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology=topo)
+    elif atype == 'IntraLinearZZ':
+        return IntraRegZZ(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology='linear')
+    elif atype == 'IntraLinearXY':
+        return IntraRegXY(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology='linear')
+    elif atype == 'IntraRegZZ':
+        topo = spec.get('topology', 'all2all')
+        single = spec.get('include_single_z', False)
+        return IntraRegZZ(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology=topo, include_single_z=single)
+    elif atype == 'IntraRegXY':
+        topo = spec.get('topology', 'all2all')
+        return IntraRegXY(n_qubits, theta_init=theta_init, trainable_theta=trainable, topology=topo)
     elif atype == 'VthetaIQP':
         return VthetaIQP(n_qubits, theta_init=theta_init, trainable_theta=trainable)
     else:
