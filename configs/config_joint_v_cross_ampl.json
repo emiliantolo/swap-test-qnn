@@ -1,0 +1,112 @@
+{
+    "default_args": {
+        "early_stopping": false,
+        "epochs": 10000,
+        "patience": 10000,
+        "runs": 1
+    },
+    "configs": [
+        {
+            "model_name": "joint_ansatz_nn",
+            "output": "swap",
+            "N": 1,
+            "k": 1,
+            "trainable_weights": true,
+            "ansatz_list": [
+                {
+                    "type": "VthetaZ",
+                    "z_init": "random",
+                    "trainable_theta": true,
+                    "within": false
+                },
+                {
+                    "type": "VthetaXY",
+                    "xy_init": "random",
+                    "trainable_theta": true
+                }
+            ],
+            "lr": 0.1,
+            "encoding": "amplitude",
+            "bias": true
+        },
+        {
+            "model_name": "joint_ansatz_nn",
+            "output": "swap",
+            "N": 1,
+            "k": 1,
+            "trainable_weights": true,
+            "ansatz_list": [
+                {
+                    "type": "EfficientSU2",
+                    "reps": 1,
+                    "trainable_theta": true
+                },
+                {
+                    "type": "VthetaZ",
+                    "z_init": "random",
+                    "trainable_theta": true,
+                    "within": false
+                },
+                {
+                    "type": "VthetaXY",
+                    "xy_init": "random",
+                    "trainable_theta": true
+                }
+            ],
+            "lr": 0.1,
+            "encoding": "amplitude",
+            "bias": true
+        },
+        {
+            "model_name": "joint_ansatz_nn",
+            "output": "swap",
+            "N": 4,
+            "k": 4,
+            "trainable_weights": true,
+            "ansatz_list": [
+                {
+                    "type": "VthetaZ",
+                    "z_init": "random",
+                    "trainable_theta": true,
+                    "within": false
+                },
+                {
+                    "type": "VthetaXY",
+                    "xy_init": "random",
+                    "trainable_theta": true
+                }
+            ],
+            "lr": 0.1,
+            "encoding": "amplitude",
+            "bias": true
+        },
+        {
+            "model_name": "joint_ansatz_nn",
+            "output": "swap",
+            "N": 4,
+            "k": 4,
+            "trainable_weights": true,
+            "ansatz_list": [
+                {
+                    "type": "EfficientSU2",
+                    "reps": 1,
+                    "trainable_theta": true
+                },
+                {
+                    "type": "VthetaZ",
+                    "z_init": "random",
+                    "trainable_theta": true,
+                    "within": false
+                },
+                {
+                    "type": "VthetaXY",
+                    "xy_init": "random",
+                    "trainable_theta": true
+                }
+            ],
+            "lr": 0.1,
+            "encoding": "amplitude",
+            "bias": true
+        }
+    ]
+}
